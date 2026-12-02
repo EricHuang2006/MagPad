@@ -2,7 +2,7 @@ import * as T from '../vendor/three/three.module.min.js';
 import {bank} from './course.js';
 
 // Paint the distant ridges once. Each face shares its ridge endpoints with its neighbour.
-export function addSkyline(scene, random) {
+export function addSkyline(scene, random, panorama = false) {
   const sky = document.createElement('canvas');
   sky.width=2048; sky.height=640;
   const ctx=sky.getContext('2d'), w=sky.width, h=sky.height;
@@ -27,11 +27,12 @@ export function addSkyline(scene, random) {
   }
   for(let layer=0;layer<3;layer++) {
     const floor=510+layer*40, points=[];
-    for(let x=-70;x<=w+100;x+=18+random()*23){
+    for(let x=panorama ? 0 : -70;x<=(panorama ? w-1 : w+100);x+=18+random()*23){
       const envelope=.5+.5*Math.cos(x/(72+layer*19)+layer*2.7);
       const y=floor-55-(28+layer*4)*random()-envelope*(130-layer*32);
       points.push([x,y]);
     }
+    if (panorama) points.push([w,points[0][1]]);
     const light=['#bccbc5','#a4b9b1','#95afa2'][layer];
     const shade=['#a7bcbc','#91adab','#85a299'][layer];
     polygon([...points,[w+100,h],[-70,h]],light);
@@ -50,11 +51,13 @@ export function addSkyline(scene, random) {
   }
   const texture=new T.CanvasTexture(sky);
   texture.colorSpace=T.SRGBColorSpace;
-  const backdrop=new T.Mesh(new T.PlaneGeometry(640,96),
-    new T.MeshBasicMaterial({map:texture,fog:false,depthWrite:false}));
+  if (panorama) texture.wrapS = T.RepeatWrapping;
+  const geometry = panorama ? new T.CylinderGeometry(154,154,96,64,1,true) : new T.PlaneGeometry(640,96);
+  const backdrop=new T.Mesh(geometry,
+    new T.MeshBasicMaterial({map:texture,fog:false,depthWrite:false,side:panorama ? T.BackSide : T.FrontSide}));
   backdrop.renderOrder=-10;
   scene.add(backdrop);
-  return (x,d)=>backdrop.position.set(x,38,-154-d);
+  return (x,d)=>backdrop.position.set(x,38,panorama ? -d : -154-d);
 }
 
 export const landings = [{d:18,side:1},{d:182,side:-1},{d:405,side:1}];

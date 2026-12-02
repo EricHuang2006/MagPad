@@ -4,6 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#102d36"><title>Brick Rink · MagPad Arcade</title>
   <link rel="icon" href="data:,"><link rel="stylesheet" href="rink.css">
+  <link rel="stylesheet" href="../shared/host-pad.css">
 </head>
 <body>
 <main>
@@ -11,23 +12,23 @@
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><h1>Brick Rink</h1></div>
     <div class="arcade">MAGPAD <b>ARCADE</b></div>
     <nav class="page-links" aria-label="Switch page">
-      <a href="../river-run/">River Run</a>
-      <a href="../controller/">Controller</a>
+      <a href="../" data-pad-menu>Arcade</a>
+      <a href="../controller/" data-pad-menu>Controller</a>
     </nav>
   </header>
   <section class="cabinet" aria-label="Air hockey rink">
     <div class="scoreboard">
-      <div class="team home"><span class="teamname">You</span><strong id="home">00</strong></div>
+      <div class="team home"><span class="teamname" id="home-player">You</span><strong id="home">00</strong></div>
       <div class="clock"><small id="period">Match clock</small><b id="time">1:30</b></div>
-      <div class="team away"><strong id="away">00</strong><span class="teamname">CPU</span></div>
+      <div class="team away"><strong id="away">00</strong><span class="teamname" id="away-player">CPU</span></div>
     </div>
     <div class="field" id="field">
-      <canvas aria-label="Air hockey table. You defend the left goal. Move with the magnet, pointer or arrow keys." width="1000" height="520"></canvas>
+      <canvas aria-label="Air hockey table. Move your striker with the magnet, pointer or arrow keys." width="1000" height="520"></canvas>
       <div class="overlay" id="overlay">
         <div class="card">
           <h2 id="title">Break the line.</h2>
           <p id="hint">Smash the orange bricks. Shoot through the gap.</p>
-          <button id="play" class="primary">Drop puck</button>
+          <button id="play" class="primary" data-pad-menu>Drop puck</button>
         </div>
       </div>
       <div id="call" hidden></div>

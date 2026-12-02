@@ -1,0 +1,44 @@
+[data-player="P1"] { --player-color: #a6f1d8; }
+[data-player="P2"] { --player-color: #ffaf92; }
+[data-player="P3"] { --player-color: #c4bcff; }
+
+canvas[data-playing] { cursor: none; }
+
+.pad-pointer, .mouse-pointer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  pointer-events: none;
+  will-change: translate;
+}
+
+.pad-pointer {
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--player-color, #a6f1d8);
+  border-radius: 50%;
+  background: conic-gradient(var(--player-color, #a6f1d8) var(--dwell, 0deg), #0a2023a0 0);
+  box-shadow: 0 0 0 2px #0a202360;
+  transform: translate(-50%, -50%);
+}
+.pad-pointer::after { content: ""; position: absolute; inset: 5px; border: 2px solid #122931; border-radius: 50%; }
+.pad-player {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 6px);
+  transform: translateY(-50%);
+  padding: 3px 6px;
+  border: 1px solid var(--player-color, #a6f1d8);
+  border-radius: 5px;
+  background: #10272b;
+  color: var(--player-color, #a6f1d8);
+  font: 750 12px/1 ui-monospace, monospace;
+  white-space: nowrap;
+}
+
+.pad-pointer-right .pad-player { right: calc(100% + 6px); left: auto; }
+.mouse-pointer .pad-player { margin-left: 11px; }
+.mouse-pointer.pad-pointer-right .pad-player { margin-left: 0; }
+[hidden]:is(.pad-pointer, .mouse-pointer) { display: none; }

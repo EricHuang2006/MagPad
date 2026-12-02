@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Alder Narrows · MagPad Arcade</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../shared/host-pad.css">
 </head>
 <body>
 <main>
@@ -12,8 +13,8 @@
     <div class="brand"><span class="logo" aria-hidden="true">≈</span> MagPad <i>Arcade</i></div>
     <div class="connection"><span id="source"><b class="lamp"></b> Keyboard</span><button id="connect">Connect MagPad</button><button id="baseline" hidden>Measure background</button></div>
     <nav class="page-links" aria-label="Switch page">
-      <a href="../brick-rink/">Brick Rink</a>
-      <a href="../controller/">Controller</a>
+      <a href="../" data-pad-menu>Arcade</a>
+      <a href="../controller/" data-pad-menu>Controller</a>
     </nav>
   </header>
   <section id="stage" aria-label="Alder Narrows river course">
@@ -28,12 +29,12 @@
       <span id="eyebrow">River Run</span>
       <h1 id="title">Alder Narrows</h1>
       <p id="message">Pilot the 600 m course. Dodge the rocks and reach the finish in the fastest time.</p>
-      <button id="launch">Launch boat <span aria-hidden="true">→</span></button>
+      <button id="launch" data-pad-menu>Launch boat <span aria-hidden="true">→</span></button>
     </div>
     <div class="progress" aria-label="Course progress"><span id="progress"></span></div>
   </section>
   <footer>
-    <div><strong id="mode">Keyboard controls</strong><span id="instructions"><kbd>←</kbd><kbd>→</kbd> Steer &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Speed</span></div>
+    <div><strong id="mode">Mouse / keyboard</strong><span id="instructions">Move the pointer or use the arrow keys.</span></div>
     <p id="status" role="status">Ready to launch.</p>
   </footer>
 </main>

@@ -57,11 +57,12 @@ export function renderer(canvas) {
       ctx.fillRect(b.x+2,b.y+2,b.w-4,3);
     }
     for(const [side,b] of m.bats.entries()) {
+      const [color, highlight] = m.strikerColors?.[side] ?? [colors[side], highlights[side]];
       disk(ctx,b.x+2,b.y+4,BAT+1,'#2e302f47');
-      disk(ctx,b.x,b.y,BAT,colors[side],'#243b38',2.4);
-      disk(ctx,b.x,b.y-2,BAT-5,null,highlights[side],2);
-      disk(ctx,b.x,b.y,14,colors[side],'#233a39',2);
-      disk(ctx,b.x,b.y-2,12,highlights[side]); disk(ctx,b.x,b.y-3,8,colors[side]);
+      disk(ctx,b.x,b.y,BAT,color,'#243b38',2.4);
+      disk(ctx,b.x,b.y-2,BAT-5,null,highlight,2);
+      disk(ctx,b.x,b.y,14,color,'#233a39',2);
+      disk(ctx,b.x,b.y-2,12,highlight); disk(ctx,b.x,b.y-3,8,color);
     }
     const radius = m.puckRadius;
     const puckScale = radius / DEFAULT_PUCK_RADIUS;

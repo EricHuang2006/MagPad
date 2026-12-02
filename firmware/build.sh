@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 sdk="${CUBE_L4_DIR:-$HOME/STM32Cube/Repository/STM32Cube_FW_L4_V1.18.2}"
-lab="${BLUE_LAB_DIR:-../../../Lab4/lab4_ble_acc}"
+blue_cube="${BLUE_CUBE_DIR:-$PWD/build/x-cube-ble1}"
 cc="${ARM_CC:-arm-none-eabi-gcc}"
 if ! command -v "$cc" >/dev/null && [[ -z "${ARM_CC:-}" ]]; then
     installed=("$HOME"/.local/share/stm32cube/bundles/gnu-tools-for-stm32/*/bin/arm-none-eabi-gcc)
@@ -38,15 +38,17 @@ live=(live.c tracker.c "$bsp/stm32l475e_iot01_magneto.c" "$sdk/Drivers/BSP/Compo
       "$rt"/{tasks,queue,list,timers,event_groups}.c "$rt/CMSIS_RTOS_V2/cmsis_os2.c"
       "$rt/portable/GCC/ARM_CM4F/port.c" "$rt/portable/MemMang/heap_4.c")
 "$cc" "${flags[@]}" "${rtflags[@]}" "${live[@]}" "${common[@]}" "${link[@]}" -o build/live.elf
-blue="$lab/Middlewares/ST/BlueNRG-MS"
-target="$lab/BlueNRG_MS/Target"
-bus="$lab/Drivers/BSP/B-L475E-IOT01A1"
-bleflags=(-DWITH_BLE -I. -I"$lab/Core/Inc" -I"$blue/includes"
-          -I"$blue/utils" -I"$blue/hci/hci_tl_patterns/Basic" -I"$target" -I"$bus" -I"$lab/Core/Inc")
+blue="$blue_cube/Middlewares/ST/BlueNRG-MS"
+blue_config="$blue_cube/Projects/NUCLEO-L476RG/Applications/SampleApp/Inc"
+if [[ ! -f "$blue/hci/hci_tl_patterns/Basic/hci_tl.c" ]]; then
+    echo "USB images are ready. Clone STMicroelectronics/x-cube-ble1 into firmware/build/x-cube-ble1 to build BLE."
+    exit 0
+fi
+bleflags=(-DWITH_BLE -DHAL_SPI_MODULE_ENABLED -I. -I"$blue_config" -I"$blue/includes"
+          -I"$blue/utils" -I"$blue/hci/hci_tl_patterns/Basic")
 # Adapt only the vendor HCI wait loop to poll the radio without blocking the shared EXTI vector.
-"$cc" "${bleflags[@]}" "${flags[@]}" -Dhci_tl_lowlevel_init=magpad_hci_bus_init \
-    -DHAL_GetTick=magpad_hci_tick -c "$blue/hci/hci_tl_patterns/Basic/hci_tl.c" -o build/hci_tl.o
-ble=(radio.c build/hci_tl.o "$blue/utils/ble_list.c" "$blue/hci/hci_le.c"
-     "$blue"/hci/controller/bluenrg_{gap,gatt,hal}_aci.c "$target/hci_tl_interface.c"
-     "$bus/b_l475e_iot01a1_bus.c" "$hal"/Src/stm32l4xx_hal_{exti,spi,spi_ex}.c)
-"$cc" "${bleflags[@]}" "${flags[@]}" "${rtflags[@]}" "${live[@]}" "${ble[@]}" "${common[@]}" "${link[@]}" -o build/live-ble.elf
+"$cc" "${flags[@]}" "${bleflags[@]}" -DHAL_GetTick=magpad_hci_tick \
+    -c "$blue/hci/hci_tl_patterns/Basic/hci_tl.c" -o build/hci_tl.o
+ble=(radio.c radio_bus.c build/hci_tl.o "$blue/utils/ble_list.c" "$blue/hci/hci_le.c"
+     "$blue"/hci/controller/bluenrg_{gap,gatt,hal}_aci.c "$hal"/Src/stm32l4xx_hal_{spi,spi_ex}.c)
+"$cc" "${flags[@]}" "${bleflags[@]}" "${rtflags[@]}" "${live[@]}" "${ble[@]}" "${common[@]}" "${link[@]}" -o build/live-ble.elf

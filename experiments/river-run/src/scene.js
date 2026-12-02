@@ -73,10 +73,12 @@ function launch() {
   return boat;
 }
 
-export function createScene(canvas) {
-  const renderer = new T.WebGLRenderer({canvas, antialias:true, alpha:true});
-  renderer.setClearColor(0,0);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+export function createScene(canvas, {orbit = false} = {}) {
+  const renderer = new T.WebGLRenderer({canvas, antialias:!orbit, alpha:!orbit});
+  renderer.setClearColor(orbit ? 0xbdd0c1 : 0, orbit ? 1 : 0);
+  const maxRatio=Math.min(devicePixelRatio,1.7);
+  let ratio=maxRatio, frameTime=1/60, sampleTime=0;
+  renderer.setPixelRatio(ratio);
   const scene = new T.Scene();
   scene.fog = new T.FogExp2(0xc8d5b6,.014);
   scene.add(new T.HemisphereLight(0xfff0d2,0x97b5a4,1.8));
@@ -193,25 +195,15 @@ export function createScene(canvas) {
     box(scene,[1.13,.52,.14],[center(finish)-9+(j+.5)*18/16,5.5+k*.52,-finish],
       (j+k)%2?0x28504c:0xffdea0);
 
-  const skyline = addSkyline(scene,rand);
+  const skyline = addSkyline(scene,rand,orbit);
   addLandings(scene);
   addBridge(scene,finish/2);
-  const wake = addWake(scene);
+  const wake = orbit ? null : addWake(scene);
   let width=0, height=0, aimX=0, followX=0, bankAngle=0, previousD=-1;
   // Lower only the 3D resolution after sustained slow frames; keep text at native resolution.
-  const maxRatio=Math.min(devicePixelRatio,1.7);
-  let ratio=maxRatio, frameTime=1/60, sampleTime=0;
   return function render(run,clock,dt) {
     const mid=center(run.d), x=mid+run.lateral;
-    const targetFollow=mid+run.lateral*.48, targetAim=center(run.d+10)+run.lateral*.38;
-    const reset=previousD<0 || run.d<previousD;
-    previousD=run.d;
-    const blend=reset ? 1 : -Math.expm1(-dt*7);
-    followX+=(targetFollow-followX)*blend;
-    aimX+=(targetAim-aimX)*blend;
-    bankAngle+=(Math.atan(run.turn*.026)-bankAngle)*(reset ? 1 : -Math.expm1(-dt*12));
-
-    if (dt>0 && dt<.25) {
+    if (!orbit && dt>0 && dt<.25) {
       frameTime+=(dt-frameTime)*-Math.expm1(-dt);
       sampleTime+=dt;
       if (sampleTime>2) {
@@ -223,16 +215,35 @@ export function createScene(canvas) {
     }
     if(canvas.clientWidth!==width || canvas.clientHeight!==height) {
       width=canvas.clientWidth; height=canvas.clientHeight;
+      if (orbit) renderer.setPixelRatio(Math.min(.85,maxRatio,1280/Math.max(width,height,1)));
       renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();
+    }
+    if (orbit) {
+      const focusD = run.d + 8;
+      const focusX = center(focusD);
+      const angle = .42 + clock * Math.PI / 54;
+      const elevation = 13 + 1.1 * Math.sin(clock * .085);
+      camera.position.set(focusX + Math.sin(angle) * 30,elevation,Math.cos(angle) * 30 - focusD);
+      camera.lookAt(focusX,4,-focusD);
+      skyline(focusX,focusD);
+    } else {
+      const targetFollow=mid+run.lateral*.48, targetAim=center(run.d+10)+run.lateral*.38;
+      const reset=previousD<0 || run.d<previousD;
+      previousD=run.d;
+      const blend=reset ? 1 : -Math.expm1(-dt*7);
+      followX+=(targetFollow-followX)*blend;
+      aimX+=(targetAim-aimX)*blend;
+      bankAngle+=(Math.atan(run.turn*.026)-bankAngle)*(reset ? 1 : -Math.expm1(-dt*12));
+      camera.position.set(followX,4.65,8.4-run.d);
+      camera.lookAt(aimX,1.50,-run.d-7);
+      skyline(mid,run.d);
     }
     boat.position.set(x,.035+Math.sin(clock*3)*.022,-run.d);
     boat.rotation.set(Math.sin(clock*2.6)*.012,-bankAngle,-bankAngle*.7);
     shadow.position.set(x+.11,.012,-run.d+.09);
     shadow.rotation.z=bankAngle;
-    water(clock); wake(x,run.d,run.speed);
-    camera.position.set(followX,4.65,8.4-run.d);
-    camera.lookAt(aimX,1.50,-run.d-7);
-    skyline(mid,run.d);
+    water(clock);
+    wake?.(x,run.d,run.speed);
     renderer.render(scene,camera);
   };
 }

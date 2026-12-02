@@ -12,7 +12,28 @@ With the USB live firmware installed, start the trace viewer:
 
 Move the magnet well away, click **Measure background**, and keep it away until the GUI says **Background measured**. Slide it across the grid at the same height and orientation used for calibration. The dot is the STM32’s estimated position in millimeters. **Clear trail** erases the path and keeps the current background.
 
-## Browser controller setup
+## Local MagPad Arcade
+
+Run the local arcade host from the repository root on Windows.
+
+```powershell
+py -m pip install -r requirements-arcade.txt
+py -m uvicorn arcade_host:app --host 127.0.0.1 --port 8766 --ws websockets-sansio
+```
+
+Open [MagPad Arcade](http://127.0.0.1:8766/). Assign an input to **P1**, **P2**, or **P3** in the lobby. Each MagPad needs its own board. P1 starts with the mouse.
+
+- **使用滑鼠** assigns the mouse and arrow keys to one player. Assigning the mouse to another player moves it to that slot.
+- **USB** uses the ST-LINK virtual COM port. Close any other serial reader before connecting.
+- **藍牙 BLE** uses the Windows PC's Bluetooth adapter directly. Run the [BLE firmware](firmware/README.md#trace-over-ble), turn on Bluetooth in Windows, choose **藍牙 BLE**, click **掃描**, select **MagPad**, and click **連接手把**. On Windows 11, Arcade requests a shorter connection interval while the controller is connected.
+
+Move the magnet away before measuring background, then return it to the pad. Each player's cursor has a colored label. Move a cursor near a side of the game shelf to scroll. Move the magnet, then hold the cursor over a game or menu link to select it. The host keeps connections open across pages, and a game can start or resume from any tracked position.
+
+Brick Rink takes the first two assigned players in P1, P2, P3 order. With one player assigned, the CPU takes the second side. Move your magnet or mouse to position your striker. River Run uses the first assigned player's input. Move left or right to steer and up or down to control speed.
+
+The Controller page shows the selected player's live coordinates and has a motion smoothing switch for the menu cursor and game input. Smoothing starts enabled and the browser remembers the setting.
+
+### Standalone browser controller setup
 
 Serve `experiments` with `python3 -m http.server 8765 --bind 127.0.0.1 --directory experiments`, then open [Controller setup](http://127.0.0.1:8765/controller/) in desktop Chrome. Connect to the ST-LINK serial port to see the board's estimated X and Y in millimeters. Use the background button with the magnet away from the pad. Disconnect before opening the serial port in a game.
 

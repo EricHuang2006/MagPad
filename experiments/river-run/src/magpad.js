@@ -1,3 +1,5 @@
+import {PadMotion} from '../../shared/pad-motion.js';
+
 // Wire format is shared with firmware/live.c (USB, 115200 8N1).
 const FRAME_TIMEOUT_MS = 350;
 
@@ -6,7 +8,7 @@ export function parseFrame(line) {
   if (parts.length !== 9 || parts[0] !== 'P' ||
       !parts.slice(1).every(value => /^-?\d+$/.test(value))) return null;
   const [, , , token, state, x, y] = parts.map(Number);
-  if (token < 0 || token > 255 || state < 0 || state > 4) return null;
+  if (token < 0 || token > 255 || state < 0 || state > 4 || !Number.isFinite(x) || !Number.isFinite(y)) return null;
   return {token, state, x: x / 100, y: y / 100};
 }
 
@@ -14,6 +16,7 @@ export class MagPad {
   constructor() {
     this.port = null;
     this.status = '';
+    this.motion = new PadMotion();
     this.reset();
   }
 
@@ -23,8 +26,10 @@ export class MagPad {
     this.state = 0;
     this.lastFrame = -Infinity;
     this.lastReceived = -Infinity;
-    this.x = this.y = 0;
+    this.motion.reset();
   }
+
+  position(now) { return this.motion.position(now); }
 
   async connect({useExistingBackground = false} = {}) {
     const port = await navigator.serial.requestPort();
@@ -58,13 +63,15 @@ export class MagPad {
           if (this.token !== null && f.token !== this.token) {
             if (f.state === 0 && f.token === 0) {
               this.state = 0;
+              this.motion.reset();
               this.status = 'Board needs a background. Move magnet away and measure again.';
             }
             continue;
           }
           this.state = f.state;
-          this.x = f.x; this.y = f.y;
           this.lastFrame = this.lastReceived;
+          if (f.state === 3) this.motion.update(f.x, f.y, this.lastFrame);
+          else this.motion.reset();
           this.status = ['Measure background.', 'Measuring background. Keep the magnet away.',
             'Background ready. Place the magnet on the pad.', 'Magnet tracking.',
             'Sensor error. Check the board.'][f.state];
@@ -85,6 +92,7 @@ export class MagPad {
     const salt = crypto.getRandomValues(new Uint8Array(1))[0];
     const token = 1 + ((this.seenToken + salt % 254) % 255);
     this.state = 0; this.lastFrame = -Infinity; this.token = token;
+    this.motion.reset();
     this.status = 'Waiting for the board. Keep the magnet away.';
     const writer = this.port.writable.getWriter();
     try { await writer.write(Uint8Array.of(token)); }

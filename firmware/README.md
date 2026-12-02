@@ -1,8 +1,15 @@
 # MagPad firmware
 
-Run the following commands from the project's `main` directory. Building uses the installed CubeL4 v1.18.2 SDK, Arm GCC, a host C compiler and Python 3. The BLE build also reuses the BlueNRG-MS middleware and SPI3 board support in the course's `Lab4/lab4_ble_acc` directory. Override the defaults with `CUBE_L4_DIR`, `ARM_CC`, or `BLUE_LAB_DIR`. Use an absolute path when overriding `MAGPAD_CALIBRATION` with another complete 5×5 CSV.
+Run the following commands from the repository root. Building uses the installed CubeL4 v1.18.2 SDK, Arm GCC, a host C compiler and Python 3. To build the BLE image, also download ST's X-CUBE-BLE1 v7.1.0 middleware. Override the default paths with `CUBE_L4_DIR`, `ARM_CC`, or `BLUE_CUBE_DIR`. Use an absolute path when overriding `MAGPAD_CALIBRATION` with another complete 5×5 CSV.
 
 ```sh
+./firmware/build.sh
+```
+
+To include the BLE image, place the vendor source under the ignored build directory and build again.
+
+```sh
+git clone --depth 1 --branch v7.1.0 https://github.com/STMicroelectronics/x-cube-ble1.git firmware/build/x-cube-ble1
 ./firmware/build.sh
 ```
 
@@ -40,7 +47,7 @@ bluetoothctl --timeout 15 scan on
 ./live_trace.py --ble AA:BB:CC:DD:EE:FF
 ```
 
-Replace the address with the discovered **MagPad** peripheral. The BLE build also reports USB diagnostics. On Linux the viewer uses BlueZ over the system bus. It subscribes to position notifications and writes the background token to the control characteristic. Close the viewer before switching transports.
+Replace the address with the discovered **MagPad** peripheral. The BLE build also sends the USB live stream. For Arcade, select **藍牙 BLE**, scan, and connect from the lobby. On Linux the standalone viewer uses BlueZ over the system bus. Both readers subscribe to position notifications and write the background token to the control characteristic. Close the viewer before switching transports.
 
 ## Wire format
 

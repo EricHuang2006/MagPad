@@ -13,6 +13,7 @@ h1{font-size:clamp(30px,3.5vw,48px);line-height:1;letter-spacing:-.075em}
 .cabinet{background:#193941;border:1px solid #67847e;border-radius:14px;padding:0 12px;box-shadow:0 12px 26px #06182066,inset 0 2px #ffffff1c}
 .scoreboard{justify-content:center;gap:clamp(20px,6vw,90px);padding:8px 0}.team{gap:16px}.teamname{font-size:1.1rem;letter-spacing:.08em}.team strong,.clock b{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
 .team strong{font-size:clamp(30px,3vw,44px);line-height:1}.home{color:var(--mint)}.away{color:var(--orange)}.clock{display:grid;text-align:center;min-width:94px}.clock small{font:700 .67rem monospace;letter-spacing:.1em;text-transform:uppercase;color:#bbcec6}.clock b{font-size:1.35rem;line-height:1.15}
+.team[data-player] { color: var(--player-color); }
 .field{position:relative;overflow:hidden;aspect-ratio:1000/520;border:5px solid #09252c;border-radius:10px;background:#f1e8cb}.field canvas{width:100%;height:100%;display:block;touch-action:none}
 .overlay{position:absolute;inset:0;display:grid;place-items:center;background:#17322d17}.card{max-width:90%;padding:clamp(14px,2.4vw,30px);background:#10343b;color:var(--cream);text-align:center;border:1px solid #57776c;border-radius:5px;box-shadow:5px 5px 0 #0e333652}
 h2{font-size:clamp(24px,4vw,56px);line-height:1;letter-spacing:-.055em}.card p{margin:10px auto 16px;max-width:32ch;color:#e1e7d8}

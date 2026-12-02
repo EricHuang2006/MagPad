@@ -94,11 +94,26 @@ a:hover { color: var(--mint); }
 .status p:not(:empty) { margin-top: 4px; }
 .hint { margin-top: 13px; }
 .actions { flex-wrap: wrap; gap: 8px; }
+.player-picker { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.player-picker select { color: inherit; background: #1b373d; border: 1px solid var(--line); border-radius: 5px; padding: 5px 10px; font: inherit; }
+.motion-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 17px; padding-top: 13px; border-top: 1px solid var(--line); cursor: pointer; }
+.motion-option strong, .motion-option small { display: block; }
+.motion-option strong { font-size: .94rem; }
+.motion-option small { margin-top: 3px; color: var(--muted); font-size: .875rem; }
+.motion-option input { appearance: none; display: grid; align-items: center; flex: 0 0 44px; width: 44px; height: 26px; margin: 0; padding: 0 4px; border: 1px solid #8aa6a2; border-radius: 20px; background: #233b40; cursor: pointer; }
+.motion-option input::before { content: ""; width: 15px; height: 15px; border-radius: 50%; background: #d3e0dd; }
+.motion-option input:checked { justify-items: end; border-color: var(--mint); background: var(--mint); }
+.motion-option input:checked::before { background: #173632; }
 button { border: 1px solid var(--line); border-radius: 7px; padding: 8px 13px; background: #213d42; color: inherit; font: 650 .875rem/1.4 system-ui, sans-serif; cursor: pointer; }
 #connect { color: #132b2a; background: var(--mint); border-color: var(--mint); }
 button:disabled { opacity: .48; cursor: default; }
 button:hover:enabled { filter: brightness(1.12); }
-:is(a, button):focus-visible { outline: 2px solid #ffb089; outline-offset: 4px; }
+:is(a, button, input):focus-visible { outline: 2px solid #ffb089; outline-offset: 4px; }
+
+@media (forced-colors: active) {
+  .motion-option input { appearance: auto; }
+  .motion-option input::before { display: none; }
+}
 
 @media (max-width: 670px) {
   main { padding: 18px 0; }

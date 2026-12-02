@@ -107,13 +107,15 @@ function goal(m, side) {
   m.score[side]++;
   m.events.push({type: 'goal', side});
   if (m.overtime) m.winner = side;
-  else faceoff(m, side === 0 ? 1 : -1, side === 0 ? 'You scored!' : 'CPU scored');
+  else faceoff(m, side === 0 ? 1 : -1, m.playerNames ? m.playerNames[side] + ' scored!' :
+    side === 0 ? 'You scored!' : 'CPU scored');
 }
 
-export function step(m, dest, dt) {
+export function step(m, dest, dt, secondDest = null) {
   if (m.winner !== null) return;
   moveBat(m.bats[0], targetOnSide(dest.x, dest.y, 0), 1850, dt);
-  moveBat(m.bats[1], opponent(m), 520, dt);
+  if (secondDest) moveBat(m.bats[1], targetOnSide(secondDest.x, secondDest.y, 1), 1850, dt);
+  else moveBat(m.bats[1], opponent(m), 520, dt);
   if (m.serve > 0) { m.serve = Math.max(0, m.serve - dt); return; }
   if (!m.overtime && (m.time = Math.max(0, m.time - dt)) === 0) {
     if (m.score[0] !== m.score[1]) m.winner = m.score[0] > m.score[1] ? 0 : 1;

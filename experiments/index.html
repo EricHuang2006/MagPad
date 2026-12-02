@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171a1c">
+  <title>MagPad Arcade</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="arcade.css">
+  <link rel="stylesheet" href="shared/host-pad.css">
+</head>
+<body>
+<div class="arcade-backdrop" aria-hidden="true" data-scene="poster">
+  <canvas id="river-backdrop"></canvas>
+  <canvas id="rink-backdrop"></canvas>
+</div>
+<main>
+  <header class="top-bar">
+    <div class="wordmark"><span class="mark" aria-hidden="true"></span><span>MagPad <b>Arcade</b></span></div>
+    <div class="top-bar-actions">
+      <button id="backdrop-motion" type="button" data-pad-menu hidden>暫停背景</button>
+      <a class="outline setup-link" data-pad-menu href="controller/"><span class="reticle" aria-hidden="true"></span>控制器調整</a>
+    </div>
+  </header>
+  <section class="games" aria-labelledby="games-title">
+    <div class="shelf-header">
+      <h1 id="games-title">遊戲大廳</h1>
+      <p id="shelf-hint" class="shelf-hint">游標靠近左右邊緣即可捲動</p>
+    </div>
+    <ul id="game-shelf" class="game-grid" aria-label="遊戲封面" aria-describedby="shelf-hint" tabindex="0">
+      <li class="game-slot">
+        <a class="game brick-rink" href="brick-rink/" data-pad-menu>
+          <img src="covers/brick-rink.webp" alt="" width="960" height="496">
+          <span class="game-copy">
+            <span class="game-detail">空氣曲棍球 · 1–2 人</span>
+            <span class="game-title">Brick Rink</span>
+          </span>
+          <span class="game-action" aria-hidden="true"></span>
+        </a>
+      </li>
+      <li class="game-slot">
+        <a class="game river-run" href="river-run/" data-pad-menu>
+          <img src="covers/river-run.webp" alt="" width="960" height="488">
+          <span class="game-copy">
+            <span class="game-detail">河道競速 · 單人</span>
+            <span class="game-title">River Run</span>
+          </span>
+          <span class="game-action" aria-hidden="true"></span>
+        </a>
+      </li>
+      <li class="game-slot"><div class="empty-slot"><span class="empty-cover" aria-hidden="true"></span><span>預留欄位</span></div></li>
+      <li class="game-slot"><div class="empty-slot"><span class="empty-cover" aria-hidden="true"></span><span>預留欄位</span></div></li>
+      <li class="game-slot"><div class="empty-slot"><span class="empty-cover" aria-hidden="true"></span><span>預留欄位</span></div></li>
+    </ul>
+  </section>
+  <section class="controller" aria-labelledby="controller-title">
+    <div class="controller-header">
+      <h2 id="controller-title">手把</h2>
+      <p id="controller-hint" role="status">正在檢查主機</p>
+    </div>
+    <div id="player-slots" class="player-grid"></div>
+    <template id="player-slot">
+      <article class="player-slot">
+        <header class="seat">
+          <h3 class="seat-icon"></h3>
+          <p class="seat-status" role="status"></p>
+        </header>
+        <label class="transport-field" hidden>
+          <span>輸入方式</span>
+          <select class="transport" autocomplete="off">
+            <option value="">選擇輸入方式</option>
+            <option value="ble">藍牙 BLE</option>
+            <option value="mouse">使用滑鼠</option>
+            <option value="usb">USB</option>
+          </select>
+        </label>
+        <div class="port-field" hidden>
+          <label class="device-label">手把</label>
+          <div class="port-picker">
+            <select class="devices"></select>
+            <button class="outline refresh" type="button"></button>
+          </div>
+        </div>
+        <div class="seat-actions" hidden>
+          <button class="connect" type="button"></button>
+          <button class="outline measure" type="button" hidden>測量背景</button>
+        </div>
+        <p class="seat-hint"></p>
+        <p class="error" role="alert" hidden></p>
+      </article>
+    </template>
+  </section>
+</main>
+<script type="module" src="arcade.js"></script>
+</body>
+</html>

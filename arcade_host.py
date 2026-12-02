@@ -1,0 +1,486 @@
+"""Serve the local arcade and keep player inputs assigned across pages."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import ExitStack, asynccontextmanager
+from dataclasses import dataclass
+import logging
+from pathlib import Path
+from struct import Struct
+import sys
+import time
+from typing import Literal
+
+from bleak import BleakClient, BleakScanner
+from bleak.backends.characteristic import BleakGATTCharacteristic
+from bleak.backends.device import BLEDevice
+from bleak.exc import BleakError
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from serial import Serial, SerialException
+from serial.tools import list_ports
+
+BLE_SERVICE = "41b00000-9235-4fe6-b605-2651fe3625a1"
+BLE_STREAM = "41b00001-9235-4fe6-b605-2651fe3625a1"
+BLE_CONTROL = "41b00002-9235-4fe6-b605-2651fe3625a1"
+BLE_PACKET = Struct("<IIBBhhIH")
+BOARD_SAMPLE_HZ = 80
+Player = Literal["P1", "P2", "P3"]
+Transport = Literal["usb", "ble", "mouse"]
+ControllerState = dict[str, str | int | float | bool | None]
+LobbyState = dict[str, str | int | float | bool | None | list[ControllerState]]
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Frame:
+    token: int
+    state: int
+    x: float
+    y: float
+
+
+def parse_frame(line: bytes) -> Frame | None:
+    fields = line.strip().split(b",")
+    if len(fields) != 9 or fields[0] != b"P":
+        return None
+    try:
+        _, _, token, state, x, y, _, _ = map(int, fields[1:])
+    except ValueError:
+        return None
+    if not (0 <= token <= 255 and 0 <= state <= 4 and -32768 <= x <= 32767 and -32768 <= y <= 32767):
+        return None
+    return Frame(token, state, x / 100, y / 100)
+
+
+def parse_ble_frame(data: bytearray) -> Frame | None:
+    if len(data) != BLE_PACKET.size:
+        return None
+    _, _, token, state, x, y, _, _ = BLE_PACKET.unpack(data)
+    return Frame(token, state, x / 100, y / 100) if state <= 4 else None
+
+
+async def close_ble(client: BleakClient) -> None:
+    try:
+        await asyncio.wait_for(client.disconnect(), 6)
+    except (BleakError, OSError, TimeoutError) as error:
+        logger.warning("Could not release BLE controller %s: %s", client.address, error)
+
+
+async def request_fast_ble(address: str) -> ExitStack | None:
+    if sys.platform != "win32" or sys.getwindowsversion().build < 22000:
+        return None
+    try:
+        from winrt.windows.devices.bluetooth import (
+            BluetoothConnectionStatus,
+            BluetoothLEDevice,
+            BluetoothLEPreferredConnectionParameters,
+            BluetoothLEPreferredConnectionParametersRequestStatus,
+        )
+
+        with ExitStack() as resources:
+            numeric_address = int(address.replace(":", ""), 16)
+            device = await asyncio.wait_for(BluetoothLEDevice.from_bluetooth_address_async(numeric_address), 2)
+            if device is None:
+                logger.warning("Windows could not find the connected BLE controller %s", address)
+                return None
+            resources.callback(device.close)
+            if device.connection_status != BluetoothConnectionStatus.CONNECTED:
+                logger.warning("Windows reported BLE controller %s disconnected before tuning", address)
+                return None
+
+            request = device.request_preferred_connection_parameters(
+                BluetoothLEPreferredConnectionParameters.throughput_optimized
+            )
+            resources.callback(request.close)
+            if request.status != BluetoothLEPreferredConnectionParametersRequestStatus.SUCCESS:
+                logger.warning("Windows declined the faster BLE profile for %s: %s", address, request.status)
+                return None
+            # Windows holds the preference while both handles remain open.
+            return resources.pop_all()
+    except (ImportError, AttributeError, OSError, ValueError, TimeoutError) as error:
+        logger.warning("Could not request a faster BLE connection for %s: %s", address, error)
+        return None
+
+
+def read_available(device: Serial) -> bytes:
+    return device.read(min(device.in_waiting, 512) or 1)
+
+
+def available_ports() -> list[dict[str, str | bool]]:
+    ports = sorted(list_ports.comports(), key=lambda port: (port.vid != 0x0483, port.device))
+    return [
+        {"device": port.device, "label": port.description or port.device, "preferred": port.vid == 0x0483}
+        for port in ports
+    ]
+
+
+class ArcadeController:
+    def __init__(self, player: Player, mouse: bool = False) -> None:
+        self.player = player
+        self.mouse = mouse
+        self.device: Serial | None = None
+        self.reader: asyncio.Task[None] | None = None
+        self.ble: BleakClient | None = None
+        self.ble_preference: ExitStack | None = None
+        self.ble_label: str | None = None
+        self.lock = asyncio.Lock()
+        self.frame: Frame | None = None
+        self.last_received = float("-inf")
+        self.last_token: int | None = None
+        self.pending_token: int | None = None
+        self.deadline = 0.0
+        self.error: str | None = None
+
+    def reset_frames(self) -> None:
+        self.frame = None
+        self.last_received = float("-inf")
+        self.last_token = None
+        self.pending_token = None
+
+    async def connect(self, port: str) -> None:
+        async with self.lock:
+            if self.ble is not None:
+                raise HTTPException(409, "請先中斷目前的手把連線。")
+            if self.device is not None:
+                if self.device.port == port:
+                    return
+                raise HTTPException(409, "請先中斷目前的手把連線。")
+            if not any(item["device"] == port for item in await asyncio.to_thread(available_ports)):
+                raise HTTPException(404, "找不到這個序列埠。")
+            try:
+                self.device = await asyncio.to_thread(Serial, port, 115200, timeout=0.05, write_timeout=0.5)
+            except SerialException as error:
+                raise HTTPException(409, f"無法開啟 {port}。請先關閉佔用序列埠的頁面或程式。") from error
+            self.reset_frames()
+            self.error = None
+            self.mouse = False
+            self.reader = asyncio.create_task(self.read(self.device))
+
+    async def connect_ble(self, device: BLEDevice, label: str) -> None:
+        async with self.lock:
+            if self.device is not None or self.ble is not None:
+                if self.ble is not None and self.ble.address == device.address:
+                    return
+                raise HTTPException(409, "請先中斷目前的手把連線。")
+            client = BleakClient(device, disconnected_callback=self.ble_dropped)
+
+            def on_frame(_characteristic: BleakGATTCharacteristic, data: bytearray) -> None:
+                if client is self.ble:
+                    frame = parse_ble_frame(data)
+                    if frame is not None:
+                        self.accept_frame(frame)
+
+            try:
+                await asyncio.wait_for(client.connect(), 12)
+                self.reset_frames()
+                self.error = None
+                self.ble = client
+                self.ble_label = label
+                await asyncio.wait_for(client.start_notify(BLE_STREAM, on_frame), 6)
+                self.ble_preference = await request_fast_ble(client.address)
+                if self.ble is not client or not client.is_connected:
+                    raise BleakError("MagPad disconnected during subscription")
+            except (BleakError, OSError, TimeoutError, asyncio.CancelledError) as error:
+                self.detach_ble()
+                self.reset_frames()
+                await close_ble(client)
+                if isinstance(error, asyncio.CancelledError):
+                    raise
+                logger.warning("MagPad BLE connection failed: %s", error)
+                raise HTTPException(409, "無法讀取 MagPad 藍牙資料。請確認板子已燒錄 BLE 韌體並重新掃描。") from error
+            self.mouse = False
+
+    def detach_ble(self) -> BleakClient | None:
+        client, self.ble = self.ble, None
+        preference, self.ble_preference = self.ble_preference, None
+        self.ble_label = None
+        if preference is not None:
+            try:
+                preference.close()
+            except OSError as error:
+                logger.warning("Could not release the faster BLE connection preference: %s", error)
+        return client
+
+    def ble_dropped(self, client: BleakClient) -> None:
+        if client is self.ble:
+            self.detach_ble()
+            self.reset_frames()
+            self.error = "藍牙手把已中斷。請重新掃描並連線。"
+
+    async def disconnect(self) -> None:
+        async with self.lock:
+            self.mouse = False
+            client = self.detach_ble()
+            self.device = None
+            if self.reader is not None:
+                await self.reader
+                self.reader = None
+            if client is not None:
+                await close_ble(client)
+            self.reset_frames()
+            self.error = None
+
+    async def read(self, device: Serial) -> None:
+        tail = b""
+        try:
+            while device is self.device:
+                chunk = await asyncio.to_thread(read_available, device)
+                if device is not self.device:
+                    break
+                lines = (tail + chunk).split(b"\n")
+                tail = lines.pop()
+                if len(tail) > 128:
+                    tail = b""
+                for line in lines:
+                    frame = parse_frame(line)
+                    if frame is not None:
+                        self.accept_frame(frame)
+        except (SerialException, OSError):
+            self.error = "USB 手把已中斷。請重新選擇序列埠。"
+        finally:
+            try:
+                await asyncio.to_thread(device.close)
+            finally:
+                if device is self.device:
+                    self.device = None
+                    self.reset_frames()
+
+    def accept_frame(self, frame: Frame) -> None:
+        self.expire_measurement()
+        self.last_received = time.monotonic()
+        self.last_token = frame.token
+        if self.pending_token is not None:
+            if frame.token != self.pending_token:
+                return
+            self.pending_token = None
+        self.frame = frame
+
+    def expire_measurement(self) -> None:
+        if self.pending_token is not None and time.monotonic() >= self.deadline:
+            self.pending_token = None
+            self.error = "背景測量未收到板子回應。"
+
+    async def measure(self) -> None:
+        async with self.lock:
+            device = self.device
+            client = self.ble
+            if (device is None and client is None) or self.last_token is None or not self.snapshot()["fresh"]:
+                raise HTTPException(409, "請先確認板子已送出資料。")
+            if self.pending_token is not None or (self.frame is not None and self.frame.state == 1):
+                raise HTTPException(409, "背景測量正在進行。")
+            token = self.last_token % 255 + 1
+            self.error = None
+            self.pending_token = token
+            self.deadline = time.monotonic() + 2
+            try:
+                if device is not None:
+                    await asyncio.to_thread(device.write, bytes([token]))
+                elif client is not None:
+                    await asyncio.wait_for(client.write_gatt_char(BLE_CONTROL, bytes([token]), response=True), 2)
+            except (BleakError, SerialException, OSError, TimeoutError) as error:
+                self.pending_token = None
+                raise HTTPException(409, "無法送出背景測量指令。") from error
+
+    @property
+    def port(self) -> str | None:
+        return self.device.port if self.device else self.ble.address if self.ble else None
+
+    def snapshot(self) -> ControllerState:
+        self.expire_measurement()
+        frame = self.frame
+        state = frame.state if frame else 0
+        fresh = time.monotonic() - self.last_received < 0.35
+        calibrating = self.pending_token is not None or state == 1
+        return {
+            "version": 1,
+            "player": self.player,
+            "port": self.port,
+            "transport": "usb" if self.device else "ble" if self.ble else "mouse" if self.mouse else None,
+            "label": self.device.port if self.device else self.ble_label,
+            "state": state,
+            "hasFrame": self.last_token is not None,
+            "fresh": fresh,
+            "tracking": fresh and state == 3 and not calibrating,
+            "calibrating": calibrating,
+            "x": frame.x if frame else 0,
+            "y": frame.y if frame else 0,
+            "error": self.error,
+        }
+
+
+class PortSelection(BaseModel):
+    port: str
+
+
+class BleSelection(BaseModel):
+    address: str
+
+
+class InputSelection(BaseModel):
+    transport: Transport
+    device: str | None = None
+
+
+class ArcadeLobby:
+    def __init__(self) -> None:
+        self.players: dict[Player, ArcadeController] = {
+            "P1": ArcadeController("P1", mouse=True),
+            "P2": ArcadeController("P2"),
+            "P3": ArcadeController("P3"),
+        }
+        self.discovered: dict[str, tuple[BLEDevice, str]] = {}
+        self.lock = asyncio.Lock()
+        self.scan_lock = asyncio.Lock()
+
+    def snapshot(self) -> LobbyState:
+        players = [player.snapshot() for player in self.players.values()]
+        return {**players[0], "players": players}
+
+    async def scan_ble(self) -> list[dict[str, str]]:
+        async with self.scan_lock:
+            try:
+                results = await asyncio.wait_for(BleakScanner.discover(timeout=4, return_adv=True), 10)
+            except (BleakError, OSError, TimeoutError) as error:
+                logger.warning("MagPad BLE scan failed: %s", error)
+                raise HTTPException(503, "無法掃描藍牙。請確認電腦的藍牙已開啟。") from error
+
+            found = []
+            for device, advertisement in results.values():
+                name = advertisement.local_name or device.name or ""
+                if name.casefold() == "magpad" or BLE_SERVICE in advertisement.service_uuids:
+                    label = name or "MagPad"
+                    self.discovered[device.address.casefold()] = (device, label)
+                    found.append({"address": device.address, "label": label})
+            return found
+
+    async def connect(self, player: Player, transport: Transport, device: str | None) -> None:
+        async with self.lock:
+            seat = self.players[player]
+            if transport == "mouse":
+                if seat.port:
+                    raise HTTPException(409, "請先中斷目前的手把連線。")
+                for other in self.players.values():
+                    other.mouse = other is seat
+                seat.error = None
+                return
+            if not device:
+                raise HTTPException(422, "請先選擇手把。")
+            key = device.casefold()
+            for other in self.players.values():
+                if other is not seat and other.port and other.port.casefold() == key:
+                    raise HTTPException(409, f"這個手把已分配給 {other.player}。")
+            if transport == "usb":
+                await seat.connect(device)
+            else:
+                found = self.discovered.get(key)
+                if found is None:
+                    raise HTTPException(404, "請先掃描並選擇 MagPad 藍牙手把。")
+                await seat.connect_ble(*found)
+
+    async def disconnect(self, player: Player) -> None:
+        async with self.lock:
+            await self.players[player].disconnect()
+
+
+lobby = ArcadeLobby()
+
+
+@asynccontextmanager
+async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
+    try:
+        yield
+    finally:
+        await asyncio.gather(*(player.disconnect() for player in lobby.players.values()))
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+
+def is_local_origin(headers: dict[str, str]) -> bool:
+    origin = headers.get("origin")
+    return origin is None or origin == f"http://{headers.get('host')}"
+
+
+def require_local_origin(request: Request) -> None:
+    if not is_local_origin(dict(request.headers)):
+        raise HTTPException(403, "請從本機 MagPad 首頁操作。")
+
+
+@app.get("/api/controller")
+async def controller_state() -> LobbyState:
+    return lobby.snapshot()
+
+
+@app.get("/api/ports")
+async def get_ports() -> list[dict[str, str | bool]]:
+    return await asyncio.to_thread(available_ports)
+
+
+@app.post("/api/controller/connect")
+async def connect(request: Request, selection: PortSelection) -> None:
+    require_local_origin(request)
+    await lobby.connect("P1", "usb", selection.port)
+
+
+@app.post("/api/ble/scan")
+async def scan_ble(request: Request) -> list[dict[str, str]]:
+    require_local_origin(request)
+    return await lobby.scan_ble()
+
+
+@app.post("/api/ble/connect")
+async def connect_ble(request: Request, selection: BleSelection) -> None:
+    require_local_origin(request)
+    await lobby.connect("P1", "ble", selection.address)
+
+
+@app.post("/api/controller/disconnect")
+async def disconnect(request: Request) -> None:
+    require_local_origin(request)
+    await lobby.disconnect("P1")
+
+
+@app.post("/api/controller/measure")
+async def measure(request: Request) -> None:
+    require_local_origin(request)
+    await lobby.players["P1"].measure()
+
+
+@app.post("/api/players/{player}/connect")
+async def connect_player(request: Request, player: Player, selection: InputSelection) -> None:
+    require_local_origin(request)
+    await lobby.connect(player, selection.transport, selection.device)
+
+
+@app.post("/api/players/{player}/disconnect")
+async def disconnect_player(request: Request, player: Player) -> None:
+    require_local_origin(request)
+    await lobby.disconnect(player)
+
+
+@app.post("/api/players/{player}/measure")
+async def measure_player(request: Request, player: Player) -> None:
+    require_local_origin(request)
+    await lobby.players[player].measure()
+
+
+@app.websocket("/api/controller/stream")
+async def controller_stream(socket: WebSocket) -> None:
+    if not is_local_origin(dict(socket.headers)):
+        await socket.close(code=1008)
+        return
+    await socket.accept()
+    try:
+        while True:
+            await socket.send_json(lobby.snapshot())
+            # Windows' asyncio clock can wake early at intervals shorter than its resolution.
+            await asyncio.to_thread(time.sleep, 1 / BOARD_SAMPLE_HZ)
+    except (WebSocketDisconnect, OSError):
+        return
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent / "experiments", html=True), name="arcade")

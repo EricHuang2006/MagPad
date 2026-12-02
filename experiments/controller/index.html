@@ -7,14 +7,16 @@
   <title>MagPad 控制器調整</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="controller.css">
+  <link rel="stylesheet" href="../shared/host-pad.css">
 </head>
 <body>
 <main>
   <header class="page-header">
     <h1><span class="reticle" aria-hidden="true"></span> MagPad 控制器調整</h1>
     <nav aria-label="遊戲">
-      <a href="../brick-rink/">Brick Rink</a>
-      <a href="../river-run/">River Run</a>
+      <a href="../" data-pad-menu>Arcade</a>
+      <a href="../brick-rink/" data-pad-menu>Brick Rink</a>
+      <a href="../river-run/" data-pad-menu>River Run</a>
     </nav>
   </header>
 
@@ -47,7 +49,11 @@
       </section>
 
       <section class="panel controls" aria-labelledby="controls-title">
-        <h2 id="controls-title">USB 控制器</h2>
+        <h2 id="controls-title">手把連線</h2>
+        <label class="player-picker" hidden>
+          玩家
+          <select id="player"></select>
+        </label>
         <div id="status" class="status" data-tone="idle" role="status">
           <strong id="state">未連線</strong>
           <p id="detail">連接 MagPad 後，選擇 ST-LINK 序列埠。</p>
@@ -56,7 +62,11 @@
           <button id="connect" type="button">連接 MagPad</button>
           <button id="measure" type="button" disabled>測量背景</button>
         </div>
-        <p class="hint">測量背景前請先移開磁鐵。切換到遊戲前請先中斷 USB 連線。</p>
+        <p id="controller-usage" class="hint">測量背景前請先移開磁鐵。切換到遊戲前請先中斷 USB 連線。</p>
+        <label class="motion-option">
+          <span><strong id="motion-label">動作平滑</strong><small id="motion-help">減少選單游標和遊戲內的小幅抖動。</small></span>
+          <input id="motion-smoothing" type="checkbox" role="switch" aria-labelledby="motion-label" aria-describedby="motion-help" checked>
+        </label>
       </section>
     </div>
   </div>
