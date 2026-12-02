@@ -1,4 +1,4 @@
-import {W, H, BAT, R, GOAL_TOP, GOAL_BOTTOM} from './match.js';
+import {W, H, BAT, DEFAULT_PUCK_RADIUS, GOAL_TOP, GOAL_BOTTOM} from './match.js';
 
 const colors = ['#117e73', '#d76032'];
 const highlights = ['#83e5bf', '#ffb17c'];
@@ -63,13 +63,16 @@ export function renderer(canvas) {
       disk(ctx,b.x,b.y,14,colors[side],'#233a39',2);
       disk(ctx,b.x,b.y-2,12,highlights[side]); disk(ctx,b.x,b.y-3,8,colors[side]);
     }
+    const radius = m.puckRadius;
+    const puckScale = radius / DEFAULT_PUCK_RADIUS;
     for(const p of m.pucks) {
       if(live && (!p.trail.length || Math.hypot(p.trail.at(-1).x-p.x,p.trail.at(-1).y-p.y)>5)){
         p.trail.push({x:p.x,y:p.y}); if(p.trail.length>6)p.trail.shift();
       }
-      for(const [i,t] of p.trail.entries()) disk(ctx,t.x,t.y,3+i*.8,'#253f3926');
-      disk(ctx,p.x+1,p.y+2,R,'#24362f60');disk(ctx,p.x,p.y,R,'#172f39','#0e2029',2);
-      disk(ctx,p.x,p.y-1,6,null,'#79938e',1.3);
+      for(const [i,t] of p.trail.entries()) disk(ctx, t.x, t.y, (3+i*.8)*puckScale, '#253f3926');
+      disk(ctx, p.x+puckScale, p.y+2*puckScale, radius, '#24362f60');
+      disk(ctx, p.x, p.y, radius, '#172f39', '#0e2029', 2*puckScale);
+      disk(ctx, p.x, p.y-puckScale, 6*puckScale, null, '#79938e', 1.3*puckScale);
     }
     for(const e of events) if(e.type==='brick'){
       for(let i=0;i<13;i++){

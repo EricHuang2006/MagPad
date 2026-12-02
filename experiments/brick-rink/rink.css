@@ -4,7 +4,7 @@ body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 28% 4%,#214
 main{max-width:min(1120px,calc((100svh - 217px)*1.923 + 50px));min-width:min(100%,680px);margin:auto;padding:18px 22px 24px}
 header,.brand,.arcade,.scoreboard,.team,.deck,.deck>span,footer,.actions{display:flex;align-items:center}
 header,footer,.deck{justify-content:space-between}
-header{margin:0 1px 11px}.brand{gap:11px}h1,h2,h3,p{margin:0}
+header{margin:0 1px 11px;gap:10px;flex-wrap:wrap}.brand{gap:11px}h1,h2,h3,p{margin:0}
 h1,h2,.teamname,.primary{font-family:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;font-weight:950;text-transform:uppercase;font-style:italic}
 h1{font-size:clamp(30px,3.5vw,48px);line-height:1;letter-spacing:-.075em}
 .mark{position:relative;width:37px;height:32px;transform:skew(-16deg);border-bottom:8px solid var(--mint)}
@@ -20,7 +20,52 @@ button{cursor:pointer;font:700 .91rem system-ui,sans-serif;border:1px solid #779
 button:hover:enabled{background:#31565b}button:focus-visible{outline:3px solid var(--orange);outline-offset:3px}button:disabled{opacity:.53;cursor:default}
 .primary{color:var(--ink);background:var(--mint);border:0;padding:9px 24px;font-size:1.12rem;letter-spacing:.04em}.primary:hover:enabled{background:#b8f3d5}
 .deck{height:39px;font-size:.88rem;color:#d5e4da}.deck>span{gap:8px}.lamp{width:8px;height:8px;background:var(--mint);border-radius:50%}.deck button{font-size:.8rem;padding:3px 12px}
+.deck-actions { display: flex; gap: 8px; }
 footer{margin:14px 1px 0;gap:12px}h3{font-size:.95rem}footer p{color:#bed1cb;font-size:.88rem;margin-top:2px}.actions{gap:8px;flex-shrink:0}.actions button{background:#1d4047}
+.page-links { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
+.page-links a { border: 1px solid #77938b; border-radius: 5px; color: var(--cream); padding: 7px 12px; font-size: .86rem; font-weight: 700; text-decoration: none; }
+.page-links a:hover { background: #31565b; }
+.page-links a:focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; }
 #call{position:absolute;top:15%;left:50%;transform:translateX(-50%);color:var(--cream);background:#13323c;padding:6px 14px;border-radius:4px;font-weight:800;pointer-events:none}
+#settings-dialog {
+  width: min(380px, calc(100% - 24px));
+  padding: clamp(14px, 4vw, 22px);
+  border: 1px solid #67847e;
+  border-radius: 12px;
+  background: #10343b;
+  color: var(--cream);
+  box-shadow: 0 12px 34px #06182088;
+}
+#settings-dialog::backdrop { background: #091e27b0; }
+.settings-form { display: grid; gap: 10px; }
+.settings-form h2 { font-size: 1.65rem; }
+.settings-preview {
+  display: grid;
+  place-items: center;
+  height: 84px;
+  border-radius: 6px;
+  background: radial-gradient(circle, #f3ecd4 0 37px, #c8b89b 38px 39px, #f3ecd4 40px);
+}
+#puck-preview {
+  display: grid;
+  place-items: center;
+  width: var(--preview-diameter, 36px);
+  aspect-ratio: 1;
+  border: 2px solid #0e2029;
+  border-radius: 50%;
+  background: #172f39;
+  box-shadow: 1px 2px 0 #24362f60;
+}
+#puck-preview::after { content: ""; width: 60%; aspect-ratio: 1; border: 1px solid #79938e; border-radius: 50%; }
+.settings-size, .settings-actions { display: flex; align-items: center; gap: 8px; }
+.settings-size { justify-content: space-between; font-weight: 700; }
+#puck-size-value { color: var(--mint); font-variant-numeric: tabular-nums; }
+#puck-size { width: 100%; margin: 0; accent-color: var(--mint); }
+#puck-size:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+#puck-size-note { font-size: .86rem; color: #bed1cb; }
+.settings-actions { justify-content: flex-end; }
+.save-settings { background: var(--mint); color: var(--ink); border-color: var(--mint); }
+.save-settings:hover:enabled { background: #b8f3d5; }
 [hidden]{display:none!important}
+@media (max-width: 650px) { .page-links { flex-basis: 100%; margin-inline-start: 0; } }
 @media(max-width:650px){main{padding:12px 8px}.cabinet{padding:0 4px}.arcade{font-size:.63rem}.field{border-width:3px}.scoreboard{gap:15px}.team{gap:8px}.teamname{font-size:.85rem}.card p{font-size:.85rem;margin:5px auto 9px}.card{padding:11px 15px}.primary{font-size:.9rem;padding:6px 18px}footer{align-items:flex-start;flex-direction:column}.actions{flex-wrap:wrap}.deck{padding:0 5px}}

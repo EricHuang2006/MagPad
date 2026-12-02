@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101f24">
+  <title>MagPad 控制器調整</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="controller.css">
+</head>
+<body>
+<main>
+  <header class="page-header">
+    <h1><span class="reticle" aria-hidden="true"></span> MagPad 控制器調整</h1>
+    <nav aria-label="遊戲">
+      <a href="../brick-rink/">Brick Rink</a>
+      <a href="../river-run/">River Run</a>
+    </nav>
+  </header>
+
+  <div class="dashboard">
+    <section class="panel map" aria-labelledby="map-title">
+      <div class="panel-header">
+        <h2 id="map-title">磁鐵位置</h2>
+        <span class="grid-unit">每格 10 mm</span>
+      </div>
+      <div class="plot-shell" aria-hidden="true">
+        <div class="axis-y">
+          <span class="axis-name">Y ↑</span><span>+30</span><span>0</span><span>−30</span>
+        </div>
+        <div class="plot">
+          <span id="marker" hidden></span>
+        </div>
+        <div class="axis-x">
+          <span>−30</span><span>0</span><span>+30</span><span class="axis-name">X →</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="readings">
+      <section class="panel readout" aria-labelledby="readout-title">
+        <h2 id="readout-title">即時座標</h2>
+        <dl>
+          <div><dt>X 軸</dt><dd><span id="x">—</span> <small>mm</small></dd></div>
+          <div><dt>Y 軸</dt><dd><span id="y">—</span> <small>mm</small></dd></div>
+        </dl>
+      </section>
+
+      <section class="panel controls" aria-labelledby="controls-title">
+        <h2 id="controls-title">USB 控制器</h2>
+        <div id="status" class="status" data-tone="idle" role="status">
+          <strong id="state">未連線</strong>
+          <p id="detail">連接 MagPad 後，選擇 ST-LINK 序列埠。</p>
+        </div>
+        <div class="actions">
+          <button id="connect" type="button">連接 MagPad</button>
+          <button id="measure" type="button" disabled>測量背景</button>
+        </div>
+        <p class="hint">測量背景前請先移開磁鐵。切換到遊戲前請先中斷 USB 連線。</p>
+      </section>
+    </div>
+  </div>
+</main>
+<script type="module" src="controller.js"></script>
+</body>
+</html>

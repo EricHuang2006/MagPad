@@ -10,6 +10,10 @@
   <header>
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><h1>Brick Rink</h1></div>
     <div class="arcade">MAGPAD <b>ARCADE</b></div>
+    <nav class="page-links" aria-label="Switch page">
+      <a href="../river-run/">River Run</a>
+      <a href="../controller/">Controller</a>
+    </nav>
   </header>
   <section class="cabinet" aria-label="Air hockey rink">
     <div class="scoreboard">
@@ -28,13 +32,35 @@
       </div>
       <div id="call" hidden></div>
     </div>
-    <div class="deck"><span><i class="lamp"></i><span id="input">Pointer / arrow keys</span></span><button id="pause" disabled>Pause</button></div>
+    <div class="deck">
+      <span><i class="lamp"></i><span id="input">Pointer / arrow keys</span></span>
+      <div class="deck-actions">
+        <button id="settings" type="button" aria-haspopup="dialog">Settings</button>
+        <button id="pause" disabled>Pause</button>
+      </div>
+    </div>
   </section>
   <footer>
     <div><h3>Magnetic controller</h3><p id="status" role="status">Move the magnet on the pad to control the teal striker.</p></div>
     <div class="actions"><button id="connect">Connect MagPad</button><button id="measure" hidden>Measure background</button></div>
   </footer>
 </main>
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <form method="dialog" class="settings-form">
+    <h2 id="settings-title">Rink settings</h2>
+    <div class="settings-preview" aria-hidden="true"><span id="puck-preview"></span></div>
+    <div class="settings-size">
+      <label for="puck-size">Puck size</label>
+      <output id="puck-size-value" for="puck-size" aria-hidden="true">100%</output>
+    </div>
+    <input id="puck-size" type="range" min="60" max="200" step="10" value="100" aria-describedby="puck-size-note" autofocus>
+    <p id="puck-size-note">Applies when you start a new match.</p>
+    <div class="settings-actions">
+      <button id="cancel-settings" type="button">Cancel</button>
+      <button type="submit" class="save-settings">Save</button>
+    </div>
+  </form>
+</dialog>
 <script type="module" src="game.js"></script>
 </body>
 </html>

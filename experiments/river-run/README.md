@@ -4,13 +4,13 @@ Steer a motorboat through a 600 m river course. Rocks end the run. The finish ba
 
 ## Play
 
-From the project’s main directory, start a local static server.
+From the project’s main directory, serve `experiments` so the game and controller pages share a server.
 
 ```sh
-python3 -m http.server 8000 --bind 127.0.0.1 --directory experiments/river-run
+python3 -m http.server 8765 --bind 127.0.0.1 --directory experiments
 ```
 
-Open **http://localhost:8000** in a desktop browser with WebGL 2. Click **Launch boat**. The left and right arrows steer, up accelerates, down slows, and releasing the speed keys returns to cruise. Press **Escape** or click **Pause** to pause.
+Open **http://localhost:8765/river-run/** in a desktop browser with WebGL 2. Click **Launch boat**. The left and right arrows steer, up accelerates, down slows, and releasing the speed keys returns to cruise. Press **Escape** or click **Pause** to pause.
 
 ## Use the magnetic controller
 

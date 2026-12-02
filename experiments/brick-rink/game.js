@@ -1,4 +1,4 @@
-import {W,H,BAT,STEP,match,step,targetOnSide} from './match.js';
+import {W,H,BAT,STEP,DEFAULT_PUCK_RADIUS,match,step,targetOnSide} from './match.js';
 import {MagPad} from '../river-run/src/magpad.js';
 import {renderer} from './paint.js';
 
@@ -6,7 +6,18 @@ const el = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
 const draw = renderer(canvas);
 const pad = new MagPad();
-let game = match(), mode = 'ready', usingPad = false, busy = false;
+const settings = el('settings-dialog');
+const puckSizeSlider = el('puck-size');
+const puckSizeKey = 'brick-rink-puck-size';
+try {
+  const savedSize = localStorage.getItem(puckSizeKey);
+  if (savedSize !== null && Number.isInteger(Number(savedSize))) puckSizeSlider.value = savedSize;
+} catch (error) {
+  console.warn('Could not read the saved puck size.', error);
+}
+let puckSize = puckSizeSlider.valueAsNumber;
+const puckRadius = () => DEFAULT_PUCK_RADIUS * puckSize / 100;
+let game = match(puckRadius()), mode = 'ready', usingPad = false, busy = false;
 let dest = {...game.bats[0]}, last = performance.now(), carry = 0;
 const keys = new Set();
 
@@ -41,9 +52,35 @@ function sync(now) {
     ? 'Tracking interrupted. Check the board and magnet.' : pad.status);
 }
 
+function previewPuckSize() {
+  const size = puckSizeSlider.valueAsNumber;
+  const label = `${size}%`;
+  show('puck-size-value', label);
+  puckSizeSlider.setAttribute('aria-valuetext', label);
+  el('puck-preview').style.setProperty('--preview-diameter', `${36 * size / 100}px`);
+}
+
+el('settings').onclick = () => {
+  pause();
+  puckSizeSlider.value = String(puckSize);
+  previewPuckSize();
+  settings.showModal();
+};
+el('cancel-settings').onclick = () => settings.close();
+puckSizeSlider.addEventListener('input', previewPuckSize);
+settings.querySelector('form').addEventListener('submit', () => {
+  puckSize = puckSizeSlider.valueAsNumber;
+  if (mode === 'ready') game.puckRadius = puckRadius();
+  try {
+    localStorage.setItem(puckSizeKey, String(puckSize));
+  } catch (error) {
+    console.warn('Could not save the puck size for future visits.', error);
+  }
+});
+
 el('play').onclick = () => {
   if (busy || (usingPad && !pad.tracking(performance.now()))) return;
-  if (mode === 'finished') { game = match(); dest = {...game.bats[0]}; }
+  if (mode === 'finished') { game = match(puckRadius()); dest = {...game.bats[0]}; }
   mode = 'play'; carry = 0; last = performance.now();
   sync(last);
 };
@@ -77,6 +114,7 @@ function point(e) {
 canvas.onpointerdown = e => {canvas.setPointerCapture(e.pointerId); point(e);};
 canvas.onpointermove = point;
 window.addEventListener('keydown', e => {
+  if (settings.open) return;
   if (e.key==='Escape') {pause();return;}
   if (!usingPad && mode==='play' && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
     e.preventDefault();keys.add(e.key);

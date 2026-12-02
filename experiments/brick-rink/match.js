@@ -1,5 +1,6 @@
 // Distances are rink units. All velocities are rink units per second.
-export const W = 1000, H = 520, R = 10, BAT = 29;
+export const W = 1000, H = 520, BAT = 29;
+export const DEFAULT_PUCK_RADIUS = 10;
 export const GOAL_TOP = 116, GOAL_BOTTOM = H - GOAL_TOP;
 export const STEP = 1 / 240;
 const PUCK_PACE = 0.75;
@@ -26,9 +27,9 @@ function wall() {
   return bricks;
 }
 
-export function match() {
+export function match(puckRadius = DEFAULT_PUCK_RADIUS) {
   const m = {time: 90, score: [0, 0], bricks: wall(), bats: [paddle(190), paddle(810)],
-    pucks: [], overtime: false, winner: null, serve: 0, message: '', events: []};
+    pucks: [], puckRadius, overtime: false, winner: null, serve: 0, message: '', events: []};
   faceoff(m, Math.random() < 0.5 ? -1 : 1, 'Face-off');
   return m;
 }
@@ -72,10 +73,11 @@ function opponent(m) {
 
 function bounceBat(p, b, side, m) {
   const dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy);
-  if (d >= BAT + R) return;
+  const contact = BAT + m.puckRadius;
+  if (d >= contact) return;
   const nx = d ? dx / d : (side ? -1 : 1), ny = d ? dy / d : 0;
-  p.x = b.x + nx * (BAT + R + 0.05);
-  p.y = b.y + ny * (BAT + R + 0.05);
+  p.x = b.x + nx * (contact + 0.05);
+  p.y = b.y + ny * (contact + 0.05);
   const approach = (p.vx - b.vx * PUCK_PACE) * nx + (p.vy - b.vy * PUCK_PACE) * ny;
   if (approach >= 0) return;
   p.vx -= 1.87 * approach * nx;
@@ -89,10 +91,11 @@ function bounceBat(p, b, side, m) {
 function bounceBrick(p, b, m) {
   const dx = p.x - clamp(p.x, b.x, b.x+b.w), dy = p.y - clamp(p.y, b.y, b.y+b.h);
   const distance = Math.hypot(dx, dy);
-  if (distance >= R) return false;
+  if (distance >= m.puckRadius) return false;
   const nx = distance ? dx / distance : b.side ? -1 : 1;
   const ny = distance ? dy / distance : 0;
-  p.x += nx * (R - distance + 0.05); p.y += ny * (R - distance + 0.05);
+  const separation = m.puckRadius - distance + 0.05;
+  p.x += nx * separation; p.y += ny * separation;
   const inward = p.vx * nx + p.vy * ny;
   if (inward < 0) { p.vx -= 2 * inward * nx; p.vy -= 2 * inward * ny; }
   b.alive = false;
@@ -121,16 +124,17 @@ export function step(m, dest, dt) {
     }
     return;
   }
+  const radius = m.puckRadius;
   for (const p of m.pucks) {
     p.x += p.vx * dt; p.y += p.vy * dt;
     for (const [i, b] of m.bats.entries()) bounceBat(p, b, i, m);
     for (const b of m.bricks) if (b.alive && bounceBrick(p, b, m)) break;
-    if (p.y < R) { p.y = R; p.vy = Math.abs(p.vy); }
-    if (p.y > H-R) { p.y = H-R; p.vy = -Math.abs(p.vy); }
-    if (p.y < GOAL_TOP+R || p.y > GOAL_BOTTOM-R) {
-      if (p.x < R) { p.x = R; p.vx = Math.abs(p.vx); }
-      if (p.x > W-R) { p.x = W-R; p.vx = -Math.abs(p.vx); }
+    if (p.y < radius) { p.y = radius; p.vy = Math.abs(p.vy); }
+    if (p.y > H-radius) { p.y = H-radius; p.vy = -Math.abs(p.vy); }
+    if (p.y < GOAL_TOP+radius || p.y > GOAL_BOTTOM-radius) {
+      if (p.x < radius) { p.x = radius; p.vx = Math.abs(p.vx); }
+      if (p.x > W-radius) { p.x = W-radius; p.vx = -Math.abs(p.vx); }
     }
-    if (p.x < -R || p.x > W+R) { goal(m, p.x < 0 ? 1 : 0); return; }
+    if (p.x < -radius || p.x > W+radius) { goal(m, p.x < 0 ? 1 : 0); return; }
   }
 }

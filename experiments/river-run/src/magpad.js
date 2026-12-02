@@ -1,4 +1,6 @@
 // Wire format is shared with firmware/live.c (USB, 115200 8N1).
+const FRAME_TIMEOUT_MS = 350;
+
 export function parseFrame(line) {
   const parts = line.trim().split(',');
   if (parts.length !== 9 || parts[0] !== 'P' ||
@@ -20,20 +22,21 @@ export class MagPad {
     this.seenToken = null;
     this.state = 0;
     this.lastFrame = -Infinity;
+    this.lastReceived = -Infinity;
     this.x = this.y = 0;
   }
 
-  async connect() {
+  async connect({useExistingBackground = false} = {}) {
     const port = await navigator.serial.requestPort();
     await port.open({baudRate:115200});
     this.reset();
     this.port = port;
     this.status = 'Waiting for live firmware frames.';
     this.reader = port.readable.getReader();
-    this.task = this.read(port);
+    this.task = this.read(port, useExistingBackground);
   }
 
-  async read(port) {
+  async read(port, useExistingBackground) {
     const decoder = new TextDecoder();
     let tail = '';
     try {
@@ -47,11 +50,12 @@ export class MagPad {
           const f = parseFrame(line);
           if (!f) continue;
           this.seenToken = f.token;
-          if (this.token === null) {
+          this.lastReceived = performance.now();
+          if (this.token === null && !useExistingBackground) {
             this.status = 'Move the magnet away, then measure background.';
             continue;
           }
-          if (f.token !== this.token) {
+          if (this.token !== null && f.token !== this.token) {
             if (f.state === 0 && f.token === 0) {
               this.state = 0;
               this.status = 'Board needs a background. Move magnet away and measure again.';
@@ -60,7 +64,7 @@ export class MagPad {
           }
           this.state = f.state;
           this.x = f.x; this.y = f.y;
-          this.lastFrame = performance.now();
+          this.lastFrame = this.lastReceived;
           this.status = ['Measure background.', 'Measuring background. Keep the magnet away.',
             'Background ready. Place the magnet on the pad.', 'Magnet tracking.',
             'Sensor error. Check the board.'][f.state];
@@ -88,7 +92,11 @@ export class MagPad {
   }
 
   tracking(now) {
-    return this.port !== null && this.state === 3 && now - this.lastFrame < 350;
+    return this.port !== null && this.state === 3 && now - this.lastFrame < FRAME_TIMEOUT_MS;
+  }
+
+  receiving(now) {
+    return this.port !== null && now - this.lastReceived < FRAME_TIMEOUT_MS;
   }
 
   async close() {

@@ -12,6 +12,10 @@ With the USB live firmware installed, start the trace viewer:
 
 Move the magnet well away, click **Measure background**, and keep it away until the GUI says **Background measured**. Slide it across the grid at the same height and orientation used for calibration. The dot is the STM32’s estimated position in millimeters. **Clear trail** erases the path and keeps the current background.
 
+## Browser controller setup
+
+Serve `experiments` with `python3 -m http.server 8765 --bind 127.0.0.1 --directory experiments`, then open [Controller setup](http://127.0.0.1:8765/controller/) in desktop Chrome. Connect to the ST-LINK serial port to see the board's estimated X and Y in millimeters. Use the background button with the magnet away from the pad. Disconnect before opening the serial port in a game.
+
 ## When the position looks wrong
 
 1. **Remeasure the background first.** Move the magnet away and click **Measure background** again. The board replaces its baseline with the average of 20 fresh readings. This takes about a quarter second at 80 Hz and requires no reflash. Then check the center and a marked point near an edge.
