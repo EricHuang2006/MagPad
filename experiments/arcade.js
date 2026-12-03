@@ -13,7 +13,7 @@ function text(element, value) {
 
 function padStatus(pad, now) {
   const connection = pad.transport === 'ble' ? pad.label + ' · BLE' : pad.label + ' · USB';
-  if (!pad.snapshot.hasFrame) return [connection + ' · 等待資料', '請確認板子正在執行 MagPad Live 韌體。'];
+  if (!pad.snapshot.hasFrame) return [connection + ' · 等待資料', '請確認板子正在送出 MagPad 韌體資料。'];
   if (!pad.receiving(now)) return [connection + ' · 資料中斷', '請檢查手把連接。'];
   if (pad.snapshot.calibrating) return [connection + ' · 測量背景中', '請保持磁鐵遠離感測器。'];
   const labels = ['需要測量背景', '測量背景中', '等待磁鐵', '可使用', '感測器錯誤'];

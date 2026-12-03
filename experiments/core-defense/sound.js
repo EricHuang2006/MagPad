@@ -1,5 +1,6 @@
 const cues = {
   block: ['triangle', 930, 390, 0.10, 0.12],
+  bash: ['triangle', 395, 96, 0.15, 0.13],
   destroy: ['triangle', 340, 128, 0.12, 0.078],
   'core-hit': ['sawtooth', 138, 66, 0.20, 0.055],
   'guard-hit': ['square', 165, 80, 0.11, 0.035],

@@ -37,18 +37,18 @@
   </section>
 
   <section class="arena" aria-label="核心防禦戰場">
-    <canvas id="arena" width="1080" height="640" aria-label="俯視戰場。移動守衛，讓正面盾牌迎向敵方攻擊。"></canvas>
+    <canvas id="arena" width="1080" height="640" aria-label="俯視戰場。用正面盾牌撞擊敵人或反彈子彈。"></canvas>
     <div class="announcement" id="announcement" hidden></div>
     <div id="overlay" class="overlay">
       <section class="panel" aria-labelledby="menu-title">
         <div class="panel-crest" aria-hidden="true"><span></span></div>
         <h2 id="menu-title">守住能量核心</h2>
-        <p id="menu-hint">移動守衛，讓正面盾牌迎向彈道。將敵人的攻擊反彈回去。</p>
+        <p id="menu-hint">用正面盾牌撞退敵人，或反彈子彈造成更高傷害。</p>
         <p id="input-status" class="input-status" role="status"></p>
         <section id="results" class="results" aria-label="本場統計" hidden>
           <dl id="team-results"></dl>
           <table>
-            <thead><tr><th scope="col">玩家</th><th scope="col">格擋</th><th scope="col">反彈擊殺</th><th scope="col">承受傷害</th></tr></thead>
+            <thead><tr><th scope="col">玩家</th><th scope="col">格擋</th><th scope="col">反彈擊殺</th><th scope="col">盾擊擊殺</th><th scope="col">承受傷害</th></tr></thead>
             <tbody id="player-results"></tbody>
           </table>
         </section>

@@ -65,7 +65,9 @@ class HostPad {
 
   update(snapshot) {
     const tracked = snapshot.fresh && snapshot.tracking;
-    if (!tracked || snapshot.port !== this.port) this.motion.reset();
+    const changedProfile = snapshot.firmwareMode === 'raw' &&
+      (snapshot.profileId !== this.snapshot?.profileId || snapshot.profileFlipped !== this.snapshot?.profileFlipped);
+    if (!tracked || snapshot.port !== this.port || changedProfile) this.motion.reset();
     this.snapshot = snapshot;
     this.updatedAt = performance.now();
     if (tracked) this.motion.update(snapshot.x, snapshot.y, this.updatedAt);
@@ -75,6 +77,7 @@ class HostPad {
   get transport() { return this.snapshot.transport ?? (this.port ? 'usb' : null); }
   get label() { return this.snapshot.label ?? this.port; }
   position(now) { return this.motion.position(now); }
+  controlPosition(now) { return this.motion.controlPosition(now); }
   get state() { return this.snapshot.state; }
   get seenToken() { return this.snapshot.hasFrame ? 0 : null; }
   get token() { return this.snapshot.calibrating ? 1 : null; }
@@ -152,9 +155,10 @@ function installPadMenu(pad, menuOpen, onPointer, allowMouse) {
       return;
     }
 
-    const {x: magnetX, y: magnetY} = pad.position(now);
-    startPosition ??= [magnetX, magnetY];
-    moved ||= Math.hypot(magnetX - startPosition[0], magnetY - startPosition[1]) >= 2;
+    const position = pad.position(now);
+    startPosition ??= position;
+    moved ||= Math.hypot(position.x - startPosition.x, position.y - startPosition.y) >= 2;
+    const {x: magnetX, y: magnetY} = pad.controlPosition(now);
     const x = screenPosition(magnetX, innerWidth);
     const y = screenPosition(-magnetY, innerHeight);
     const scrolling = onPointer?.(moved ? {x, y} : null);
@@ -169,7 +173,7 @@ function installPadMenu(pad, menuOpen, onPointer, allowMouse) {
     if (progress === 1) {
       const action = target;
       selectTarget(null, now);
-      startPosition = [magnetX, magnetY];
+      startPosition = position;
       moved = false;
       action.click();
     }

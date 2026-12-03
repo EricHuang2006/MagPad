@@ -1,4 +1,4 @@
-import {CORE, ENEMIES, ENEMY_DEBUTS, FIELD, GUARD, PROJECTILE, SCORE, WAVE, waveDifficulty} from './config.js';
+import {CORE, ENEMIES, ENEMY_DEBUTS, FIELD, GUARD, PROJECTILE, SCORE, SHIELD_BASH, WAVE, waveDifficulty} from './config.js';
 
 const TAU = 2 * Math.PI;
 const EPSILON = 1e-7;
@@ -14,6 +14,7 @@ function spawnGuard(guard, index, count) {
   guard.y = guard.prevY = CORE.y + Math.sin(angle) * 91;
   guard.angle = guard.prevAngle = angle;
   guard.vx = guard.vy = guard.walk = 0;
+  guard.bashCooldown = 0;
   guard.hp = GUARD.health;
   guard.respawn = 0;
   guard.protectedFor = GUARD.protection;
@@ -21,7 +22,7 @@ function spawnGuard(guard, index, count) {
 
 export function createRun(players, random = Math.random) {
   const guards = players.map((id, index) => {
-    const guard = {id, stats: {blocks: 0, kills: 0, damage: 0}, flash: 0};
+    const guard = {id, stats: {blocks: 0, kills: 0, bashKills: 0, damage: 0}, flash: 0};
     spawnGuard(guard, index, players.length);
     return guard;
   });
@@ -50,6 +51,7 @@ function moveGuard(run, guard, target, dt, index) {
   guard.prevAngle = guard.angle;
   guard.flash = Math.max(0, guard.flash - dt);
   guard.protectedFor = Math.max(0, guard.protectedFor - dt);
+  guard.bashCooldown = Math.max(0, guard.bashCooldown - dt);
   if (guard.hp <= 0) {
     guard.respawn -= dt;
     if (guard.respawn <= 0) {
@@ -134,14 +136,14 @@ function hitGuard(run, guard, damage, x, y) {
   if (guard.hp <= 0) guard.respawn = GUARD.respawn;
 }
 
-function hitEnemy(run, enemy, damage, owner, reflected) {
+function hitEnemy(run, enemy, damage, owner, killStat = null) {
   if (enemy.hp <= 0) return;
   enemy.hp -= damage;
   enemy.flash = 0.16;
   effect(run, enemy.hp > 0 ? 'armor' : 'destroy', enemy.x, enemy.y, ENEMIES[enemy.kind].color);
   if (enemy.hp <= 0) {
     run.score += ENEMIES[enemy.kind].reward;
-    if (reflected) owner.stats.kills++;
+    if (killStat) owner.stats[killStat]++;
   }
 }
 
@@ -157,7 +159,7 @@ function circleHit(x, y, dx, dy, radius) {
   return time >= 0 && time <= 1 ? time : null;
 }
 
-function shieldHit(x, y, dx, dy, vx, vy, guard, radius) {
+function shieldHit(x, y, dx, dy, guard, radius) {
   const outer = GUARD.shieldRadius + radius;
   const relativeX = x - guard.prevX;
   const relativeY = y - guard.prevY;
@@ -169,7 +171,9 @@ function shieldHit(x, y, dx, dy, vx, vy, guard, radius) {
   const nx = (relativeX + time * motionX) / outer;
   const ny = (relativeY + time * motionY) / outer;
   const angle = mixAngle(guard.prevAngle, guard.angle, time);
-  if (nx * Math.cos(angle) + ny * Math.sin(angle) < ARC_COSINE - EPSILON || vx * nx + vy * ny >= 0) return null;
+  if (nx * Math.cos(angle) + ny * Math.sin(angle) < ARC_COSINE - EPSILON || motionX * nx + motionY * ny >= 0) {
+    return null;
+  }
   return {time, nx, ny, guard};
 }
 
@@ -179,8 +183,10 @@ function hostileHit(run, x, y, dx, dy, vx, vy, radius) {
   if (coreTime !== null) closest = {type: 'core', time: coreTime};
   for (const guard of run.guards) {
     if (guard.hp <= 0) continue;
-    const shield = shieldHit(x, y, dx, dy, vx, vy, guard, radius);
-    if (shield && (!closest || shield.time <= closest.time)) closest = {type: 'shield', ...shield};
+    const shield = shieldHit(x, y, dx, dy, guard, radius);
+    if (shield && vx * shield.nx + vy * shield.ny < 0 && (!closest || shield.time <= closest.time)) {
+      closest = {type: 'shield', ...shield};
+    }
     const body = circleHit(x - guard.prevX, y - guard.prevY, dx - guard.x + guard.prevX,
       dy - guard.y + guard.prevY, GUARD.radius + radius);
     if (body !== null && (!closest || body < closest.time)) closest = {type: 'guard', guard, time: body};
@@ -193,6 +199,46 @@ function block(run, guard, x, y) {
   guard.flash = 0.15;
   run.score += SCORE.block;
   effect(run, 'block', x, y, guard.id);
+}
+
+function knockBack(enemy, vx, vy, stun) {
+  enemy.vx = vx;
+  enemy.vy = vy;
+  enemy.stunned = stun;
+  enemy.aim = 0;
+  enemy.dash = false;
+}
+
+function canBash({guard, nx, ny}) {
+  return guard.bashCooldown === 0 && guard.vx * nx + guard.vy * ny >= SHIELD_BASH.approachSpeed;
+}
+
+function bash(run, enemy, {guard, nx, ny, time}) {
+  guard.bashCooldown = SHIELD_BASH.cooldown;
+  guard.flash = 0.22;
+  const x = mix(guard.prevX, guard.x, time) + nx * GUARD.shieldRadius;
+  const y = mix(guard.prevY, guard.y, time) + ny * GUARD.shieldRadius;
+  effect(run, 'bash', x, y, guard.id);
+  hitEnemy(run, enemy, SHIELD_BASH.damage, guard, 'bashKills');
+  const strength = enemy.kind === 'boss' ? SHIELD_BASH.bossResistance : 1;
+  knockBack(enemy, nx * SHIELD_BASH.knockback * strength, ny * SHIELD_BASH.knockback * strength,
+    SHIELD_BASH.stun * strength);
+}
+
+function bashWithShield(run, guard) {
+  if (guard.hp <= 0 || guard.bashCooldown > 0 || Math.hypot(guard.vx, guard.vy) < SHIELD_BASH.approachSpeed) return;
+  let first = null;
+  let target = null;
+  for (const enemy of run.enemies) {
+    if (enemy.hp <= 0 || enemy.entry > 0 || enemy.stunned > 0) continue;
+    const contact = shieldHit(enemy.prevX, enemy.prevY, enemy.x - enemy.prevX, enemy.y - enemy.prevY,
+      guard, ENEMIES[enemy.kind].radius);
+    if (contact && (!first || contact.time < first.time) && canBash(contact)) {
+      first = contact;
+      target = enemy;
+    }
+  }
+  if (first) bash(run, target, first);
 }
 
 function createBullet(run, enemy, angle) {
@@ -247,19 +293,18 @@ function moveCharger(run, enemy, info, distance, dt) {
     enemy.hp = 0;
   } else if (hit.type === 'shield') {
     block(run, hit.guard, hit.guard.x + hit.nx * GUARD.shieldRadius, hit.guard.y + hit.ny * GUARD.shieldRadius);
-    hitEnemy(run, enemy, 1, hit.guard, false);
-    enemy.stunned = info.knockTime;
-    enemy.vx = hit.nx * info.knockback;
-    enemy.vy = hit.ny * info.knockback;
-    enemy.dash = false;
+    if (canBash(hit)) {
+      bash(run, enemy, hit);
+    } else {
+      hitEnemy(run, enemy, 1, hit.guard);
+      knockBack(enemy, hit.nx * info.knockback, hit.ny * info.knockback, info.knockTime);
+    }
   } else {
     hitGuard(run, hit.guard, info.impact, enemy.x, enemy.y);
     // A ram glances off the body after dealing damage.
     const escape = Math.atan2(enemy.y - hit.guard.y, enemy.x - hit.guard.x) + Math.PI / 5;
-    enemy.vx = Math.cos(escape) * info.knockback * 0.66;
-    enemy.vy = Math.sin(escape) * info.knockback * 0.66;
-    enemy.stunned = info.knockTime;
-    enemy.dash = false;
+    knockBack(enemy, Math.cos(escape) * info.knockback * 0.66,
+      Math.sin(escape) * info.knockback * 0.66, info.knockTime);
   }
 }
 
@@ -329,7 +374,7 @@ function moveReflected(run, bullet, dx, dy, since) {
   bullet.x += dx * first;
   bullet.y += dy * first;
   if (target) {
-    hitEnemy(run, target, bullet.reflected, bullet.owner, true);
+    hitEnemy(run, target, bullet.reflected, bullet.owner, 'kills');
     bullet.life = 0;
   }
 }
@@ -393,6 +438,7 @@ export function step(run, targets, dt = FIELD.step) {
     moveEnemy(run, enemy, dt);
     if (run.finished) return;
   }
+  for (const guard of run.guards) bashWithShield(run, guard);
   for (const bullet of run.bullets) {
     moveBullet(run, bullet, dt);
     if (run.finished) return;

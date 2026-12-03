@@ -7,7 +7,7 @@ import statistics
 from collections import defaultdict
 
 from grid_check import SAMPLES, mean_field, position_estimator
-from live_field import load_calibration
+from calibration_data import load_calibration
 
 
 def validation_fields(path):

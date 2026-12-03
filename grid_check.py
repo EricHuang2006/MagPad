@@ -1,58 +1,107 @@
 """Check a 3x3 grid or calibrate on a 5x5 grid and validate at cell centers."""
 
+from __future__ import annotations
+
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 import csv
 import math
 import os
 import select
 import statistics
-import termios
 import time
 from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING
 
+from calibration_data import AXIS, SAMPLES, mean_field
 from field_mesh import FieldMesh
-from magpad_serial import open_port
+
+if TYPE_CHECKING:
+    from serial import Serial
+
+CAPTURE_ERRORS = (OSError, RuntimeError, EOFError)
+if os.name != "nt":
+    import termios
+    from magpad_serial import open_port
+
+    CAPTURE_ERRORS += (termios.error,)
 
 
 POINTS = [(x, y) for y in (30, 0, -30) for x in (-30, 0, 30)]
-SAMPLES = 20
 NEAR_LIMIT_MG = 3800  # Early warning at 95% of the configured +/-4 G range.
 
 
-def capture(port, prompt):
-    input(f"{prompt}. Hold still and press Enter. ")
-    termios.tcflush(port, termios.TCIFLUSH)
+@contextmanager
+def open_capture_port(path: str) -> Iterator[int | Serial]:
+    if os.name != "nt":
+        with open_port(path) as port:
+            yield port
+        return
+
+    if path.startswith("/dev/"):
+        raise RuntimeError("Use the Windows ST-LINK COM port, such as COM5, instead of a /dev path.")
+    try:
+        from serial import Serial, SerialException
+    except ImportError as exc:
+        raise RuntimeError("Install pyserial with 'py -m pip install pyserial' for Windows USB capture.") from exc
+    try:
+        port = Serial(path, 115200, timeout=0.1)
+    except SerialException as exc:
+        raise RuntimeError(f"Could not open {path}. Close Arcade or any serial viewer using the port. {exc}") from exc
+    with port:
+        yield port
+
+
+def read_samples(port: int | Serial, count: int) -> list[tuple[int, int, int, int]]:
+    if isinstance(port, int):
+        termios.tcflush(port, termios.TCIFLUSH)
+    else:
+        port.reset_input_buffer()
     deadline = time.monotonic() + 8
     buffer = b""
-    rows = []
+    rows: list[tuple[int, int, int, int]] = []
     discard_partial = True
     diagnostic = "no complete CSV readings"
-    while len(rows) < SAMPLES:
+    while len(rows) < count:
         remaining = deadline - time.monotonic()
-        if remaining <= 0 or not select.select([port], [], [], remaining)[0]:
-            raise RuntimeError(f"Received {len(rows)}/{SAMPLES} samples: {diagnostic}")
-        chunk = os.read(port, 4096)
-        if not chunk:
-            raise RuntimeError("Serial port disconnected")
+        if remaining <= 0:
+            break
+        if isinstance(port, int):
+            if not select.select([port], [], [], remaining)[0]:
+                break
+            chunk = os.read(port, 4096)
+            if not chunk:
+                raise RuntimeError("Serial port disconnected")
+        else:
+            chunk = port.read(min(port.in_waiting, 4096) or 1)
+            if not chunk:
+                continue
         lines = (buffer + chunk).split(b"\n")
         buffer = lines.pop()
         for line in lines:
             if discard_partial:
                 discard_partial = False
                 continue
+            if line.startswith(b"P,") and line.count(b",") == 8:
+                raise RuntimeError("The board is running MagPad Live firmware. Grid capture requires raw sensor firmware.")
             try:
                 tick, x, y, z = map(int, line.split(b","))
             except ValueError:
                 diagnostic = line.decode(errors="replace").strip()
                 continue
             rows.append((tick, x, y, z))
-            if len(rows) == SAMPLES:
+            if len(rows) == count:
                 break
+    if len(rows) != count:
+        raise RuntimeError(f"Received {len(rows)}/{count} samples: {diagnostic}")
     return rows
 
 
-def mean_field(rows):
-    return tuple(statistics.mean(column) for column in zip(*rows))
+def capture(port: int | Serial, prompt: str) -> list[tuple[int, int, int, int]]:
+    input(f"{prompt}. Hold still and press Enter. ")
+    return read_samples(port, SAMPLES)
 
 
 def collect_pass(port, output, trial, points, position_label="grid"):
@@ -126,7 +175,7 @@ def position_estimator(calibration, method):
 
 
 def run_calibration(port, output, method="knn"):
-    axis = (-30, -15, 0, 15, 30)
+    axis = AXIS
     midpoints = [(a + b) / 2 for a, b in zip(axis, axis[1:])]
     print("Calibration: 25 marks spaced 15 mm apart.")
     references, warnings = collect_pass(port, output, 1,
@@ -146,23 +195,29 @@ def run_calibration(port, output, method="knn"):
     print(f"Captures near the sensor range limit: {warnings + more_warnings}/43 (includes backgrounds)")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("port", help="ST-LINK serial port, e.g. /dev/ttyACM0")
-    parser.add_argument("output", help="new CSV path for raw readings")
+    parser.add_argument("port", help="ST-LINK serial port, e.g. COM5 on Windows or /dev/ttyACM0 on Linux")
+    parser.add_argument("output", type=Path, help="new CSV path for raw readings")
     parser.add_argument("--grid", type=int, choices=(3, 5), default=3,
                         help="3 for repeatability (default), 5 for calibration and validation")
     parser.add_argument("--estimator", choices=("knn", "mesh"), default="knn",
                         help="position estimator for 5x5 validation (default: knn)")
     args = parser.parse_args()
     try:
-        with open_port(args.port) as port, open(args.output, "x", newline="") as output:
-            csv.writer(output).writerow(("pass", "position", "x_mm", "y_mm", "time_ms", "Bx_mG", "By_mG", "Bz_mG"))
-            if args.grid == 5:
-                run_calibration(port, output, args.estimator)
-            else:
-                run_feasibility(port, output)
-    except (OSError, termios.error, RuntimeError, EOFError) as exc:
+        if args.output.exists():
+            raise FileExistsError(args.output)
+        with open_capture_port(args.port) as port:
+            read_samples(port, 1)
+            with args.output.open("x", newline="") as output:
+                csv.writer(output).writerow(("pass", "position", "x_mm", "y_mm", "time_ms", "Bx_mG", "By_mG", "Bz_mG"))
+                if args.grid == 5:
+                    run_calibration(port, output, args.estimator)
+                else:
+                    run_feasibility(port, output)
+    except FileExistsError as exc:
+        parser.exit(1, f"Grid capture stopped: {exc.filename or exc} already exists. Choose a new CSV path.\n")
+    except CAPTURE_ERRORS as exc:
         parser.exit(1, f"Grid capture stopped: {exc}\n")
 
 

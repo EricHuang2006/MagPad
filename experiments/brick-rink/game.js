@@ -180,7 +180,7 @@ window.addEventListener('blur',()=>pause());
 document.addEventListener('visibilitychange',()=>{if(document.hidden) pause();});
 
 function magnetTarget(player, side, now) {
-  const position = player.position(now);
+  const position = player.controlPosition(now);
   const minX = side === 0 ? 35 : W/2 + BAT;
   const maxX = side === 0 ? W/2 - BAT : W - 35;
   const x = minX + (position.x/30 + 1)/2 * (maxX - minX);

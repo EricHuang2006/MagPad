@@ -6,6 +6,9 @@ export const GUARD = {
   respawn: 4.5, protection: 0.9,
 };
 export const PLAYER_COLORS = {P1: '#64bdff', P2: '#ff737b', P3: '#62e5a0'};
+export const SHIELD_BASH = {
+  damage: 0.5, approachSpeed: 70, cooldown: 0.4, knockback: 185, stun: 0.24, bossResistance: 0.45,
+};
 
 export const WAVE = {
   opening: 2.5, rest: 4.2, bossEvery: 5, startingCount: 2, extraPerPlayer: 2, maxEnemies: 29,

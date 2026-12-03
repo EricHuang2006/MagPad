@@ -30,6 +30,7 @@ export class MagPad {
   }
 
   position(now) { return this.motion.position(now); }
+  controlPosition(now) { return this.motion.controlPosition(now); }
 
   async connect({useExistingBackground = false} = {}) {
     const port = await navigator.serial.requestPort();

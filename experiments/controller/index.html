@@ -48,6 +48,29 @@
         </dl>
       </section>
 
+      <section id="calibration-panel" class="panel calibration-panel" aria-labelledby="calibration-title" hidden>
+        <h2 id="calibration-title">定位校正檔</h2>
+        <label id="calibration-player" for="calibration-profile">使用的校正檔</label>
+        <select id="calibration-profile"></select>
+        <label class="profile-orientation">
+          <input id="calibration-flipped" type="checkbox" aria-describedby="calibration-flipped-help">
+          <span>磁鐵翻面</span>
+        </label>
+        <small id="calibration-flipped-help">磁鐵用相反的一面朝向板子時啟用。</small>
+        <p id="calibration-mode" class="hint"></p>
+        <details>
+          <summary>匯入 5×5 校正 CSV</summary>
+          <form id="calibration-form">
+            <label for="calibration-name">名稱</label>
+            <input id="calibration-name" type="text" placeholder="例如 大磁鐵 A 高度" maxlength="50" required>
+            <label for="calibration-csv">校正 CSV</label>
+            <input id="calibration-csv" type="file" accept=".csv,text/csv" required>
+            <button id="calibration-submit" type="submit">儲存並套用</button>
+          </form>
+        </details>
+        <p id="calibration-message" class="hint" role="status" hidden></p>
+      </section>
+
       <section class="panel controls" aria-labelledby="controls-title">
         <h2 id="controls-title">手把連線</h2>
         <label class="player-picker" hidden>
@@ -67,6 +90,14 @@
           <span><strong id="motion-label">動作平滑</strong><small id="motion-help">減少選單游標和遊戲內的小幅抖動。</small></span>
           <input id="motion-smoothing" type="checkbox" role="switch" aria-labelledby="motion-label" aria-describedby="motion-help" checked>
         </label>
+        <div class="sensitivity-option">
+          <div class="sensitivity-heading">
+            <label for="motion-sensitivity">手把靈敏度</label>
+            <output id="sensitivity-value" for="motion-sensitivity" aria-hidden="true">100%</output>
+          </div>
+          <input id="motion-sensitivity" type="range" min="50" max="200" step="5" value="100" aria-describedby="sensitivity-help">
+          <small id="sensitivity-help">數值越高，靠近中央時的移動越靈敏。預設為 100%。</small>
+        </div>
       </section>
     </div>
   </div>

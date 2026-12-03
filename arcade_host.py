@@ -18,10 +18,13 @@ from bleak.exc import BleakError
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from serial import Serial, SerialException
 from serial.tools import list_ports
 
+from arcade_calibration import CalibrationLibrary, CalibrationProfile, RawTracker, parse_raw_frame
+
+ROOT = Path(__file__).resolve().parent
 BLE_SERVICE = "41b00000-9235-4fe6-b605-2651fe3625a1"
 BLE_STREAM = "41b00001-9235-4fe6-b605-2651fe3625a1"
 BLE_CONTROL = "41b00002-9235-4fe6-b605-2651fe3625a1"
@@ -118,8 +121,10 @@ def available_ports() -> list[dict[str, str | bool]]:
 
 
 class ArcadeController:
-    def __init__(self, player: Player, mouse: bool = False) -> None:
+    def __init__(self, player: Player, profile: CalibrationProfile, mouse: bool = False) -> None:
         self.player = player
+        self.profile = profile
+        self.raw: RawTracker | None = None
         self.mouse = mouse
         self.device: Serial | None = None
         self.reader: asyncio.Task[None] | None = None
@@ -135,6 +140,7 @@ class ArcadeController:
         self.error: str | None = None
 
     def reset_frames(self) -> None:
+        self.raw = None
         self.frame = None
         self.last_received = float("-inf")
         self.last_token = None
@@ -235,9 +241,7 @@ class ArcadeController:
                 if len(tail) > 128:
                     tail = b""
                 for line in lines:
-                    frame = parse_frame(line)
-                    if frame is not None:
-                        self.accept_frame(frame)
+                    self.receive_usb_line(line)
         except (SerialException, OSError):
             self.error = "USB 手把已中斷。請重新選擇序列埠。"
         finally:
@@ -247,6 +251,32 @@ class ArcadeController:
                 if device is self.device:
                     self.device = None
                     self.reset_frames()
+
+    def receive_usb_line(self, line: bytes) -> None:
+        frame = parse_frame(line)
+        if frame is not None:
+            if self.raw is not None:
+                self.reset_frames()
+            self.accept_frame(frame)
+            return
+
+        reading = parse_raw_frame(line)
+        if reading is None:
+            return
+        tick, sample = reading
+        if self.raw is None or (self.raw.tick is not None and tick < self.raw.tick):
+            self.reset_frames()
+            self.raw = RawTracker()
+        if tick != self.raw.tick:
+            self.accept_frame(Frame(self.raw.token, *self.raw.update(tick, sample, self.profile)))
+
+    def select_profile(self, profile: CalibrationProfile) -> None:
+        if self.profile is profile:
+            return
+        self.profile = profile
+        if self.raw is not None:
+            self.raw.positions.clear()
+            self.frame = Frame(self.raw.token, *self.raw.position(profile))
 
     def accept_frame(self, frame: Frame) -> None:
         self.expire_measurement()
@@ -276,7 +306,9 @@ class ArcadeController:
             self.pending_token = token
             self.deadline = time.monotonic() + 2
             try:
-                if device is not None:
+                if device is not None and self.raw is not None:
+                    self.raw.measure(token)
+                elif device is not None:
                     await asyncio.to_thread(device.write, bytes([token]))
                 elif client is not None:
                     await asyncio.wait_for(client.write_gatt_char(BLE_CONTROL, bytes([token]), response=True), 2)
@@ -299,6 +331,9 @@ class ArcadeController:
             "player": self.player,
             "port": self.port,
             "transport": "usb" if self.device else "ble" if self.ble else "mouse" if self.mouse else None,
+            "firmwareMode": "raw" if self.raw is not None else "live" if frame is not None else None,
+            "profileId": self.profile.id,
+            "profileFlipped": self.profile.flipped,
             "label": self.device.port if self.device else self.ble_label,
             "state": state,
             "hasFrame": self.last_token is not None,
@@ -324,12 +359,26 @@ class InputSelection(BaseModel):
     device: str | None = None
 
 
+class NewCalibration(BaseModel):
+    name: str = Field(min_length=1, max_length=50)
+    csv: str = Field(min_length=1, max_length=262144)
+
+
+class CalibrationSelection(BaseModel):
+    profileId: str = Field(min_length=1, max_length=40)
+
+
+class CalibrationOrientation(BaseModel):
+    flipped: bool
+
+
 class ArcadeLobby:
-    def __init__(self) -> None:
+    def __init__(self, calibrations: CalibrationLibrary) -> None:
+        self.calibrations = calibrations
         self.players: dict[Player, ArcadeController] = {
-            "P1": ArcadeController("P1", mouse=True),
-            "P2": ArcadeController("P2"),
-            "P3": ArcadeController("P3"),
+            "P1": ArcadeController("P1", calibrations.selected("P1"), mouse=True),
+            "P2": ArcadeController("P2", calibrations.selected("P2")),
+            "P3": ArcadeController("P3", calibrations.selected("P3")),
         }
         self.discovered: dict[str, tuple[BLEDevice, str]] = {}
         self.lock = asyncio.Lock()
@@ -385,7 +434,7 @@ class ArcadeLobby:
             await self.players[player].disconnect()
 
 
-lobby = ArcadeLobby()
+lobby = ArcadeLobby(CalibrationLibrary(ROOT / ".magpad" / "calibrations.json", ROOT / "grid-5x5-run1.csv"))
 
 
 @asynccontextmanager
@@ -419,6 +468,57 @@ async def controller_state() -> LobbyState:
 async def get_ports() -> list[dict[str, str | bool]]:
     return await asyncio.to_thread(available_ports)
 
+
+@app.get("/api/calibrations")
+async def get_calibrations() -> list[dict[str, str | bool]]:
+    return [profile.summary() for profile in lobby.calibrations.profiles.values()]
+
+
+@app.post("/api/calibrations", status_code=201)
+async def add_calibration(request: Request, calibration: NewCalibration) -> dict[str, str | bool]:
+    require_local_origin(request)
+    async with lobby.lock:
+        try:
+            return lobby.calibrations.add(calibration.name, calibration.csv).summary()
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        except OSError as error:
+            logger.error("Could not save calibration: %s", error)
+            raise HTTPException(500, "無法儲存校正檔。") from error
+
+
+@app.post("/api/players/{player}/calibration")
+async def select_calibration(request: Request, player: Player, selection: CalibrationSelection) -> dict[str, str | bool]:
+    require_local_origin(request)
+    async with lobby.lock:
+        try:
+            profile = lobby.calibrations.select(player, selection.profileId)
+        except KeyError as error:
+            raise HTTPException(404, "找不到這個校正檔。") from error
+        except OSError as error:
+            logger.error("Could not save calibration selection: %s", error)
+            raise HTTPException(500, "無法儲存校正檔選擇。") from error
+        lobby.players[player].select_profile(profile)
+        return profile.summary()
+
+
+@app.post("/api/calibrations/{profile_id}/orientation")
+async def set_calibration_orientation(
+    request: Request, profile_id: str, orientation: CalibrationOrientation,
+) -> dict[str, str | bool]:
+    require_local_origin(request)
+    async with lobby.lock:
+        try:
+            profile = lobby.calibrations.set_orientation(profile_id, orientation.flipped)
+        except KeyError as error:
+            raise HTTPException(404, "找不到這個校正檔。") from error
+        except OSError as error:
+            logger.error("Could not save calibration orientation: %s", error)
+            raise HTTPException(500, "無法儲存翻面設定。") from error
+        for seat in lobby.players.values():
+            if seat.profile.id == profile_id:
+                seat.select_profile(profile)
+        return profile.summary()
 
 @app.post("/api/controller/connect")
 async def connect(request: Request, selection: PortSelection) -> None:

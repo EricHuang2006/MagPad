@@ -1,4 +1,7 @@
-const STORAGE_KEY = 'magpad-motion-smoothing';
+const SMOOTHING_KEY = 'magpad-motion-smoothing';
+const SENSITIVITY_KEY = 'magpad-motion-sensitivity';
+const DEFAULT_SENSITIVITY = 100;
+const PAD_RANGE_MM = 30;
 const HOLD_RADIUS_MM = 0.65;
 const TRACKING_TIMEOUT_MS = 350;
 const SLOW_RESPONSE_MS = 48;
@@ -7,14 +10,23 @@ const FAST_DISTANCE_MM = 7;
 const SETTLE_DISTANCE_MM = 0.01;
 
 let smoothing = true;
+let sensitivity = DEFAULT_SENSITIVITY;
+
+function validSensitivity(value) {
+  const percent = Number(value);
+  return percent >= 50 && percent <= 200 && percent % 5 === 0 ? percent : DEFAULT_SENSITIVITY;
+}
+
 try {
-  smoothing = localStorage.getItem(STORAGE_KEY) !== 'off';
+  smoothing = localStorage.getItem(SMOOTHING_KEY) !== 'off';
+  sensitivity = validSensitivity(localStorage.getItem(SENSITIVITY_KEY));
 } catch (error) {
-  console.warn('Could not read the MagPad motion setting.', error);
+  console.warn('Could not read the MagPad motion settings.', error);
 }
 
 window.addEventListener('storage', event => {
-  if (event.key === STORAGE_KEY || event.key === null) smoothing = event.newValue !== 'off';
+  if (event.key === SMOOTHING_KEY || event.key === null) smoothing = event.newValue !== 'off';
+  if (event.key === SENSITIVITY_KEY || event.key === null) sensitivity = validSensitivity(event.newValue);
 });
 
 export function motionSmoothingEnabled() {
@@ -24,10 +36,30 @@ export function motionSmoothingEnabled() {
 export function setMotionSmoothing(enabled) {
   smoothing = enabled;
   try {
-    localStorage.setItem(STORAGE_KEY, enabled ? 'on' : 'off');
+    localStorage.setItem(SMOOTHING_KEY, enabled ? 'on' : 'off');
   } catch (error) {
     console.warn('Could not save the MagPad motion setting.', error);
   }
+}
+
+export function motionSensitivity() {
+  return sensitivity;
+}
+
+export function setMotionSensitivity(percent) {
+  sensitivity = validSensitivity(percent);
+  try {
+    localStorage.setItem(SENSITIVITY_KEY, String(sensitivity));
+  } catch (error) {
+    console.warn('Could not save the MagPad sensitivity setting.', error);
+  }
+}
+
+function responseAxis(value, gain) {
+  const distance = Math.min(1, Math.abs(value) / PAD_RANGE_MM);
+  // Change the gain near the center while keeping the full axis travel available.
+  const adjusted = distance * gain / (1 + distance * (gain - 1));
+  return Math.sign(value) * PAD_RANGE_MM * adjusted;
 }
 
 export class PadMotion {
@@ -85,5 +117,12 @@ export class PadMotion {
   position(now) {
     this.advance(now);
     return smoothing ? {x: this.filteredX, y: this.filteredY} : {x: this.rawX, y: this.rawY};
+  }
+
+  controlPosition(now) {
+    const position = this.position(now);
+    if (sensitivity === DEFAULT_SENSITIVITY) return position;
+    const gain = sensitivity / DEFAULT_SENSITIVITY;
+    return {x: responseAxis(position.x, gain), y: responseAxis(position.y, gain)};
   }
 }

@@ -131,7 +131,7 @@ function syncMenu() {
   el('restart').hidden = mode !== 'paused';
   el('results').hidden = mode !== 'finished';
   const menus = {
-    ready: ['守住能量核心', '移動守衛，讓正面盾牌迎向彈道。將敵人的攻擊反彈回去。', '開始防守'],
+    ready: ['守住能量核心', '用正面盾牌撞退敵人，或反彈子彈造成更高傷害。', '開始防守'],
     paused: ['防守暫停', pauseMessage, '繼續防守'],
     finished: ['核心失守', '本場防守結束。', '再玩一次'],
   };
@@ -176,7 +176,9 @@ function endRun() {
     name.scope = 'row';
     name.textContent = id;
     row.append(name);
-    for (const number of [stats.blocks, stats.kills, stats.damage]) row.insertCell().textContent = String(number);
+    for (const number of [stats.blocks, stats.kills, stats.bashKills, stats.damage]) {
+      row.insertCell().textContent = String(number);
+    }
     return row;
   }));
   syncMenu();
@@ -266,7 +268,7 @@ function sampleTargets(now, dt) {
       }
       return mouseTarget;
     }
-    const pad = player.position(now);
+    const pad = player.controlPosition(now);
     return targetOnField((1 + pad.x / FIELD.padRange) * FIELD.width / 2,
       (1 - pad.y / FIELD.padRange) * FIELD.height / 2);
   });

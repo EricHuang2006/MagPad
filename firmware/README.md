@@ -15,7 +15,16 @@ git clone --depth 1 --branch v7.1.0 https://github.com/STMicroelectronics/x-cube
 
 The live images default to mesh. To run KNN on the board instead, build with `LIVE_ESTIMATOR=knn ./firmware/build.sh`. The benchmark always measures both.
 
-The build stores the background-corrected calibration and mesh geometry in flash. It replays all 520 non-background samples in the supplied CSV through the native C estimators and checks both against Python within 0.01 mm. The three board images are in `firmware/build/`. Flashing an image replaces the program on the connected board.
+The live build stores the background-corrected calibration and mesh geometry in flash. It replays all 520 non-background samples in the supplied CSV through the native C estimators and checks both against Python within 0.01 mm. The board images are in `firmware/build/`. Flashing an image replaces the program on the connected board.
+
+## Record raw magnetometer readings
+
+```sh
+./firmware/build.sh raw
+./firmware/flash.sh raw
+```
+
+The raw build writes `firmware/build/magnetometer_test.elf` without a calibration CSV. It uses the same 80 Hz acquisition as the live build and sends `time_ms,Bx_mG,By_mG,Bz_mG` over ST-LINK USB at 115200 baud. Use it with `grid_check.py` to capture a calibration grid.
 
 ## Measure estimator runtime
 

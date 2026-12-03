@@ -321,7 +321,7 @@ function drawEnemy(ctx, enemy, alpha, time) {
   polygon(ctx, [[-8, -5], [4, -7], [10, 0], [4, 7], [-8, 5]], '#5d493c', highlight);
   disk(ctx, 3, 0, enemy.kind === 'boss' ? 7 : 3.2, enemy.aim > 0 ? '#fff3db' : info.color);
   ctx.restore();
-  if (enemy.maxHp > 1) {
+  if (enemy.maxHp > 1 || enemy.hp < enemy.maxHp) {
     const width = info.radius * 1.8;
     ctx.fillStyle = '#5c6052';
     ctx.fillRect(x - width / 2, y + info.radius + 6, width, 4);
@@ -369,7 +369,7 @@ export function createPainter(canvas) {
   resize();
 
   function burst(event) {
-    const size = {block: 16, destroy: 23, 'core-hit': 20, 'guard-hit': 12, respawn: 18, end: 32, burst: 13};
+    const size = {block: 16, bash: 24, destroy: 23, 'core-hit': 20, 'guard-hit': 12, respawn: 18, end: 32, burst: 13};
     const color = PLAYER_COLORS[event.color] || event.color || colors[event.type];
     if (!color) return;
     const count = reducedMotion ? 4 : size[event.type] ?? 6;

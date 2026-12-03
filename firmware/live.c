@@ -14,10 +14,14 @@ typedef struct {
     Field field;
     int valid;
 } Reading;
-static osMessageQueueId_t raw_queue, estimated_queue, filtered_queue;
+static osMessageQueueId_t raw_queue;
 static osSemaphoreId_t ready;
 static volatile uint32_t irq_seq, irq_ms, irq_cycles, requested;
-static volatile uint32_t acquisition_faults, raw_drops, estimate_drops, filter_drops;
+static volatile uint32_t acquisition_faults, raw_drops;
+#ifndef RAW_TRACE
+static osMessageQueueId_t estimated_queue, filtered_queue;
+static volatile uint32_t estimate_drops, filter_drops;
+#endif
 
 static void fatal(const char *why) {
     board_print(why);
@@ -86,6 +90,19 @@ static void acquire(void *argument) {
     }
 }
 
+#ifdef RAW_TRACE
+static void comms(void *argument) {
+    (void)argument;
+    for (;;) {
+        Reading sample;
+        if (osMessageQueueGet(raw_queue, &sample, NULL, osWaitForever) != osOK || !sample.valid) continue;
+        char line[56];
+        snprintf(line, sizeof line, "%lu,%d,%d,%d\r\n", (unsigned long)sample.tick,
+                 (int)sample.field.x, (int)sample.field.y, (int)sample.field.z);
+        board_print(line);
+    }
+}
+#else
 static void estimate(void *argument) {
     (void)argument;
     Tracker tracker = {0};
@@ -137,6 +154,7 @@ static void comms(void *argument) {
 #endif
     }
 }
+#endif
 
 static void thread(osThreadFunc_t fn, const char *name, osPriority_t priority, unsigned stack) {
     const osThreadAttr_t attr = {.name=name,.priority=priority,.stack_size=stack};
@@ -151,12 +169,17 @@ int main(void) {
     osKernelInitialize();
     ready = osSemaphoreNew(1, 0, NULL);
     raw_queue = osMessageQueueNew(DEPTH, sizeof(Reading), NULL);
+    if (!ready || !raw_queue) fatal("ERROR acquisition allocation\r\n");
+#ifndef RAW_TRACE
     estimated_queue = osMessageQueueNew(DEPTH, sizeof(Result), NULL);
     filtered_queue = osMessageQueueNew(DEPTH, sizeof(Result), NULL);
-    if (!ready || !raw_queue || !estimated_queue || !filtered_queue) fatal("ERROR pipeline allocation\r\n");
+    if (!estimated_queue || !filtered_queue) fatal("ERROR pipeline allocation\r\n");
+#endif
     thread(acquire, "Acquire", osPriorityHigh, 2048);
+#ifndef RAW_TRACE
     thread(estimate, "Estimate", osPriorityNormal, 3072);
     thread(filter, "Filter", osPriorityNormal, 1536);
+#endif
     thread(comms, "Comms", osPriorityBelowNormal, 4096);
     osKernelStart();
     fatal("ERROR scheduler start\r\n");

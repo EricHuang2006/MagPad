@@ -175,7 +175,7 @@ function frame(now) {
     // Use small physics steps even if a render frame misses its deadline.
     accumulator += Math.min(dt,.25);
     const steering = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
-    const magnet = usingPad ? pad.position(now) : null;
+    const magnet = usingPad ? pad.controlPosition(now) : null;
     const throttle = magnet ? magnet.y/30 : mouse?.throttle ?? (Number(keys.has('ArrowUp')) - Number(keys.has('ArrowDown')));
     while (accumulator >= step && phase === 'running') {
       Object.assign(previous,run);

@@ -2,8 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 case "${1:-}" in
+    raw) image="build/magnetometer_test.elf" ;;
     benchmark|live|live-ble) image="build/$1.elf" ;;
-    *) echo "Usage: $0 {benchmark|live|live-ble}" >&2; exit 2 ;;
+    *) echo "Usage: $0 {raw|benchmark|live|live-ble}" >&2; exit 2 ;;
 esac
 if [[ ! -f "$image" ]]; then echo "Run firmware/build.sh first." >&2; exit 1; fi
 programmer="${STM32_PROGRAMMER:-STM32_Programmer_CLI}"

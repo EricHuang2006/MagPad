@@ -5,9 +5,9 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from grid_check import estimate_xy, mean_field
+from calibration_data import load_calibration, mean_field
+from grid_check import estimate_xy
 from field_mesh import FieldMesh
-from live_field import load_calibration
 
 
 def initializer(item):

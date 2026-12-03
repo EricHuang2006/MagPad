@@ -31,9 +31,13 @@ Move the magnet away before measuring background, then return it to the pad. Eac
 
 Brick Rink takes the first two assigned players in P1, P2, P3 order. With one player assigned, the CPU takes the second side. Move your magnet or mouse to position your striker. River Run uses the first assigned player's input. Move left or right to steer and up or down to control speed.
 
-**Core Defense** is a cooperative survival game for one to three assigned players. Move a MagPad magnet or the assigned mouse to steer a guard. The shield faces your direction of travel and holds its last direction when you stop. Reflect incoming shots at enemies to clear each wave and defend the shared reactor. Every fifth wave brings a boss. The standalone game page also supports the mouse and arrow keys.
+**Core Defense** is a cooperative survival game for one to three assigned players. Move a MagPad magnet or the assigned mouse to steer a guard. The shield faces your direction of travel and holds its last direction when you stop. Ram enemies with the front of the shield or reflect their shots back at them to defend the shared reactor. Every fifth wave brings a boss. The standalone game page also supports the mouse and arrow keys.
 
-The Controller page shows the selected player's live coordinates and has a motion smoothing switch for the menu cursor and game input. Smoothing starts enabled and the browser remembers the setting.
+The Controller page shows the selected player's live coordinates. The motion smoothing switch and 50–200% sensitivity slider apply to MagPad input in menus and games. The browser remembers both settings. Sensitivity defaults to 100%, and adjusting it keeps the center and edges of the calibrated area reachable.
+
+With the raw sensor firmware connected over USB, use **定位校正檔** on the Controller page to import a 5×5 capture and give it a name such as **大磁鐵 A 高度**. Pick a file for the selected player to switch instantly. After connecting a raw controller, measure its background with the magnet away. Switching profiles during that connection reuses the measured background. The host saves named profiles and each player's selection locally. MagPad Live firmware over USB or BLE uses its onboard calibration.
+
+Use **磁鐵翻面** for a profile when the magnet faces the sensor with the opposite polarity from the one used at the calibration marks. Arcade reverses the background-corrected field before estimating position and saves the toggle with that profile.
 
 ### Standalone browser controller setup
 
@@ -50,22 +54,36 @@ Serve `experiments` with `python3 -m http.server 8765 --bind 127.0.0.1 --directo
 **1. Switch to the raw sensor firmware.** Close the GUI. The grid recorder needs timestamped Bx, By, and Bz readings. The live image sends estimated positions. Flashing replaces the running program on the board.
 
 ```sh
-~/.local/share/stm32cube/bundles/programmer/2.23.0/bin/STM32_Programmer_CLI \
-  -c port=SWD -w ../MagPad_sensor_test/magnetometer_test.elf -v -rst
+./firmware/build.sh raw
+./firmware/flash.sh raw
 ```
+
+The build produces `firmware/build/magnetometer_test.elf`. On Windows, you can open that file in STM32CubeProgrammer and download it over ST-LINK.
 
 **2. Capture and validate.** Mark −30, −15, 0, +15, and +30 mm on both axes. Keep the board fixed and the magnet in its slider. Use a fresh CSV filename for each run.
 
 ```sh
-python3 grid_check.py --grid 5 --estimator mesh /dev/ttyACM0 grid-5x5-run2.csv
+python3 grid_check.py --grid 5 --estimator mesh /dev/ttyACM0 grid-5x5-my-capture.csv
+```
+
+On Windows PowerShell, close the viewer or disconnect the USB controller in Arcade to release its ST-LINK port. Use the board's COM port and a new output filename.
+
+```powershell
+py -m pip install pyserial
+py grid_check.py --grid 5 --estimator mesh COM5 grid-5x5-my-capture.csv
 ```
 
 Follow the printed coordinates through 25 calibration marks, then 16 cell centers for an independent accuracy check. The project targets are median error below 5 mm and 90th-percentile error below 10 mm. If a range warning leads you to change the magnet or spacer, start a fresh run so every point uses the same geometry.
 
-**3. Install the new map and reopen the viewer.** Use the same CSV filename you recorded above.
+**3. Use the new map.** For quick switching in Arcade, close the grid recorder, then connect the raw USB controller and import the CSV on the Controller page. To install the map in the MagPad Live firmware instead, use the same CSV filename you recorded above.
+
+The recorded CSVs are also available to import from this repository.
+
+- `grid-5x5-new.csv` — 雙層小磁鐵_紅色盒子
+- `grid-5x5-new-2.csv` — 大磁鐵_紅色盒子
 
 ```sh
-export MAGPAD_CALIBRATION="$PWD/grid-5x5-run2.csv"
+export MAGPAD_CALIBRATION="$PWD/grid-5x5-my-capture.csv"
 ./firmware/build.sh && ./firmware/flash.sh live
 ./live_trace.py --board
 ```

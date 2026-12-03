@@ -1,34 +1,16 @@
 """Display live LIS3MDL magnetic field readings as signed bars in the terminal."""
 
 import argparse
-import csv
 import math
 import os
 import select
 import shutil
 import sys
 import termios
-from collections import defaultdict
 
-from grid_check import SAMPLES, capture, mean_field, position_estimator
+from calibration_data import background_profile, load_calibration
+from grid_check import capture, position_estimator
 from magpad_serial import open_port
-
-
-def load_calibration(path):
-    samples = defaultdict(list)
-    with open(path, newline="") as stream:
-        for row in csv.DictReader(stream):
-            if row["pass"] != "1" or row["position"] not in ("background", "calibration"):
-                continue
-            point = None if row["position"] == "background" else (float(row["x_mm"]), float(row["y_mm"]))
-            samples[point].append(tuple(int(row[key]) for key in ("Bx_mG", "By_mG", "Bz_mG")))
-    axis = (-30, -15, 0, 15, 30)
-    expected = {(x, y) for x in axis for y in axis} | {None}
-    if samples.keys() != expected or any(len(rows) != SAMPLES for rows in samples.values()):
-        raise ValueError("Expected a complete 5x5 calibration with its first background capture")
-    background = mean_field(samples.pop(None))
-    return {point: tuple(v - b for v, b in zip(mean_field(rows), background))
-            for point, rows in samples.items()}
 
 
 def bar(value, width):
@@ -36,11 +18,6 @@ def bar(value, width):
     left = ("=" * length if value < 0 else "").rjust(width)
     right = ("=" * length if value > 0 else "").ljust(width)
     return left + "|" + right
-
-
-def background_profile(samples):
-    center = mean_field(samples)
-    return center, max(math.dist(sample, center) for sample in samples)
 
 
 def predict_position(sample, estimate, background, noise):
