@@ -31,6 +31,8 @@ Move the magnet away before measuring background, then return it to the pad. Eac
 
 Brick Rink takes the first two assigned players in P1, P2, P3 order. With one player assigned, the CPU takes the second side. Move your magnet or mouse to position your striker. River Run uses the first assigned player's input. Move left or right to steer and up or down to control speed.
 
+**Core Defense** is a cooperative survival game for one to three assigned players. Move a MagPad magnet or the assigned mouse to steer a guard. The shield faces your direction of travel and holds its last direction when you stop. Reflect incoming shots at enemies to clear each wave and defend the shared reactor. Every fifth wave brings a boss. The standalone game page also supports the mouse and arrow keys.
+
 The Controller page shows the selected player's live coordinates and has a motion smoothing switch for the menu cursor and game input. Smoothing starts enabled and the browser remembers the setting.
 
 ### Standalone browser controller setup

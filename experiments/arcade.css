@@ -157,6 +157,11 @@ h1 {
   --cover-footer: #203b38;
 }
 
+.core-defense {
+  --cover-accent: #75e9f3;
+  --cover-footer: #1d313f;
+}
+
 .game img {
   grid-column: 1 / -1;
   display: block;

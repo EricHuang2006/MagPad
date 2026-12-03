@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f3e9">
+  <title>Core Defense · MagPad Arcade</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../shared/host-pad.css">
+  <link rel="stylesheet" href="defense.css">
+</head>
+<body>
+<main>
+  <header class="top-bar">
+    <a class="back button" href="../" data-pad-menu><span aria-hidden="true">←</span> 遊戲大廳</a>
+    <h1>Core <span>Defense</span></h1>
+    <div class="actions">
+      <button id="sound" type="button" aria-pressed="true">音效</button>
+      <button id="pause" type="button" disabled>暫停</button>
+    </div>
+  </header>
+
+  <section aria-label="防守狀態" class="dashboard">
+    <div class="integrity" id="integrity">
+      <div class="core-icon" aria-hidden="true"></div>
+      <div class="integrity-value">
+        <div><span>核心生命</span><strong id="core-value">240 / 240</strong></div>
+        <meter id="core-meter" value="240" min="0" max="240" aria-label="核心生命值"></meter>
+      </div>
+    </div>
+    <dl class="readings">
+      <div><dt>波次</dt><dd id="wave">—</dd></div>
+      <div><dt>剩餘敵人</dt><dd id="enemies">—</dd></div>
+      <div><dt>存活時間</dt><dd id="time">00:00</dd></div>
+      <div><dt>團隊分數</dt><dd id="score">0</dd></div>
+    </dl>
+  </section>
+
+  <section class="arena" aria-label="核心防禦戰場">
+    <canvas id="arena" width="1080" height="640" aria-label="俯視戰場。移動守衛，讓正面盾牌迎向敵方攻擊。"></canvas>
+    <div class="announcement" id="announcement" hidden></div>
+    <div id="overlay" class="overlay">
+      <section class="panel" aria-labelledby="menu-title">
+        <div class="panel-crest" aria-hidden="true"><span></span></div>
+        <h2 id="menu-title">守住能量核心</h2>
+        <p id="menu-hint">移動守衛，讓正面盾牌迎向彈道。將敵人的攻擊反彈回去。</p>
+        <p id="input-status" class="input-status" role="status"></p>
+        <section id="results" class="results" aria-label="本場統計" hidden>
+          <dl id="team-results"></dl>
+          <table>
+            <thead><tr><th scope="col">玩家</th><th scope="col">格擋</th><th scope="col">反彈擊殺</th><th scope="col">承受傷害</th></tr></thead>
+            <tbody id="player-results"></tbody>
+          </table>
+        </section>
+        <div class="menu-actions">
+          <button class="primary" id="play" type="button" data-pad-menu>開始防守 <span aria-hidden="true">→</span></button>
+          <button id="restart" type="button" data-pad-menu hidden>重新開始</button>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section class="player-grid" id="players" aria-label="隊伍生命值"></section>
+  <template id="player-card">
+    <article class="player-card">
+      <span class="player-tag"></span>
+      <div class="player-status">
+        <div><span class="player-input"></span><strong class="player-health"></strong></div>
+        <meter min="0" max="100"></meter>
+      </div>
+    </article>
+  </template>
+</main>
+<script type="module" src="game.js"></script>
+</body>
+</html>
