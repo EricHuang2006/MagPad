@@ -6,14 +6,20 @@ export const GUARD = {
   respawn: 4.5, protection: 0.9,
 };
 export const PLAYER_COLORS = {P1: '#64bdff', P2: '#ff737b', P3: '#62e5a0'};
+export const ROLES = {shield: '盾兵', gunner: '槍手', assassin: '刺客'};
+export const GUNNER = {cooldown: 0.66, range: 425, aimHalfAngle: Math.PI * 0.36, muzzle: 25,
+  bullet: {speed: 540, radius: 3.5, damage: 1, life: 0.92}};
+export const ASSASSIN = {interval: 1.5, duration: 0.16, speed: 1060, reach: 25, damage: 1, heal: 16};
+export const FOOTPRINT = {spacing: 21, life: 1.4};
 export const SHIELD_BASH = {
-  damage: 0.5, approachSpeed: 70, cooldown: 0.4, knockback: 185, stun: 0.24, bossResistance: 0.45,
+  damage: 0.5, approachSpeed: 70, closeApproachSpeed: 32, cooldown: 0.4,
+  knockback: 185, stun: 0.24, bossResistance: 0.45,
 };
 
 export const WAVE = {
-  opening: 2.5, rest: 4.2, bossEvery: 5, startingCount: 2, extraPerPlayer: 2, maxEnemies: 29,
-  spawnGap: 3.7, minSpawnGap: 2.25, spawnPacePerWave: 0.04, spawnPacePerPlayer: 0.04,
-  maxActive: 8, extraActiveEvery: 2, entry: 0.95,
+  opening: 2.5, rest: 4.2, bossEvery: 5, startingCount: 4, extraPerPlayer: 3, maxEnemies: 38,
+  spawnGap: 2.9, minSpawnGap: 1.85, spawnPacePerWave: 0.04, spawnPacePerPlayer: 0.04,
+  maxActive: 10, extraActiveEvery: 2, entry: 0.95,
   speedPerWave: 0.033, maxSpeedScale: 1.95, bulletSpeedPerWave: 0.022, maxBulletSpeedScale: 1.55,
   ratePerWave: 0.045, ratePerPlayer: 0.075, maxRateScale: 2.15, firstShotDelay: 0.65,
   bossEscortFraction: 0.66, bossHealthPerPlayer: 2,
@@ -46,9 +52,9 @@ export function waveDifficulty(wave, players) {
   const teammates = players - 1;
   return {
     boss,
-    count: Math.min(WAVE.maxEnemies, WAVE.startingCount + Math.floor(cleared * 0.72) +
+    count: Math.min(WAVE.maxEnemies, WAVE.startingCount + Math.floor(cleared * 0.85) +
       teammates * WAVE.extraPerPlayer),
-    activeLimit: Math.min(WAVE.maxActive, players + Math.floor(cleared / WAVE.extraActiveEvery)),
+    activeLimit: Math.min(WAVE.maxActive, players + 1 + Math.floor(cleared / WAVE.extraActiveEvery)),
     speed: Math.min(WAVE.maxSpeedScale, 1 + cleared * WAVE.speedPerWave),
     bulletSpeedScale: Math.min(WAVE.maxBulletSpeedScale, 1 + cleared * WAVE.bulletSpeedPerWave),
     rate: Math.min(WAVE.maxRateScale, 1 + cleared * WAVE.ratePerWave + teammates * WAVE.ratePerPlayer),

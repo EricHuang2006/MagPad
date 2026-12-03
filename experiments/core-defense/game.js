@@ -1,6 +1,6 @@
 import {findHostLobby, installLobbyMenu} from '../shared/host-pad.js';
 import {createRun, remainingEnemies, step, targetOnField} from './arena.js';
-import {CORE, FIELD, GUARD} from './config.js';
+import {CORE, FIELD, GUARD, ROLES} from './config.js';
 import {createPainter} from './paint.js';
 import {createSound} from './sound.js';
 
@@ -12,6 +12,7 @@ const localMouse = {player: 'P1', transport: 'mouse'};
 const inputNames = {usb: 'USB', ble: '藍牙 BLE', mouse: '滑鼠'};
 const arrows = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 const keys = new Set();
+const roles = new Map([['P1', 'shield'], ['P2', 'gunner'], ['P3', 'assassin']]);
 let lobby;
 let hostFailed = false;
 try {
@@ -45,7 +46,7 @@ function unlockSound() {
 
 let mode = 'ready';
 let roster = availablePlayers();
-let run = createRun(roster.map(player => player.player));
+let run = runFor(roster);
 let mouseTarget;
 let pauseMessage = '';
 let announcement;
@@ -53,6 +54,46 @@ let accumulator = 0;
 let last = performance.now();
 let nextHud = 0;
 const cards = new Map();
+let rolePlayers = '';
+
+function runFor(players) {
+  return createRun(players.map(({player: id}) => ({id, role: roles.get(id)})));
+}
+
+function syncRolePicker(players) {
+  const key = players.map(({player}) => player).join(',');
+  el('role-picker').hidden = !players.length;
+  if (key === rolePlayers) return;
+  rolePlayers = key;
+
+  el('role-players').replaceChildren(...players.map(({player}) => {
+    const row = document.createElement('div');
+    row.className = 'role-row';
+    row.dataset.player = player;
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', player + ' 職業');
+    const name = document.createElement('span');
+    name.className = 'player-tag';
+    name.textContent = player;
+    row.append(name);
+    const options = Object.entries(ROLES).map(([role, label]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.padMenu = '';
+      button.textContent = label;
+      button.setAttribute('aria-pressed', String(roles.get(player) === role));
+      button.onclick = () => {
+        roles.set(player, role);
+        for (const option of options) option.setAttribute('aria-pressed', String(option === button));
+        if (mode === 'ready') run = runFor(roster);
+        updateHud(performance.now());
+      };
+      return button;
+    });
+    row.append(...options);
+    return row;
+  }));
+}
 
 function syncCards(players) {
   for (const [id, card] of cards) {
@@ -83,7 +124,7 @@ function refreshRoster() {
   const players = availablePlayers();
   if (players.length === roster.length && players.every((player, index) => player === roster[index])) return;
   roster = players;
-  run = createRun(roster.map(player => player.player));
+  run = runFor(roster);
   syncCards(roster);
 }
 
@@ -102,10 +143,11 @@ function updateHud(now) {
     const card = cards.get(player.player);
     const guard = run.guards[index];
     card.meter.value = guard.hp;
-    setText(card.input, inputNames[player.transport] ?? '已斷線');
+    setText(card.input, ROLES[guard.role] + ' · ' + (inputNames[player.transport] ?? '已斷線'));
     setText(card.health, guard.hp > 0 ? String(guard.hp) + ' HP' : '重生 ' + Math.ceil(guard.respawn) + ' 秒');
   });
   const nextPlayers = mode === 'finished' ? availablePlayers() : roster;
+  if (mode === 'ready' || mode === 'finished') syncRolePicker(nextPlayers);
   const missing = missingInput(nextPlayers, now);
   const status = !nextPlayers.length ? '請先在遊戲大廳分配至少一位玩家。' :
     missing ? missing.player + ' 等待磁鐵追蹤。請確認連線與背景測量。' :
@@ -130,8 +172,9 @@ function syncMenu() {
   el('pause').disabled = !playing;
   el('restart').hidden = mode !== 'paused';
   el('results').hidden = mode !== 'finished';
+  el('role-picker').hidden = mode !== 'ready' && mode !== 'finished';
   const menus = {
-    ready: ['守住能量核心', '用正面盾牌撞退敵人，或反彈子彈造成更高傷害。', '開始防守'],
+    ready: ['守住能量核心', '為每位玩家選擇職業。', '開始防守'],
     paused: ['防守暫停', pauseMessage, '繼續防守'],
     finished: ['核心失守', '本場防守結束。', '再玩一次'],
   };
@@ -169,14 +212,14 @@ function endRun() {
     group.append(dt, dd);
     return group;
   }));
-  el('player-results').replaceChildren(...run.guards.map(({id, stats}) => {
+  el('player-results').replaceChildren(...run.guards.map(({id, role, stats}) => {
     const row = document.createElement('tr');
     row.dataset.player = id;
     const name = document.createElement('th');
     name.scope = 'row';
-    name.textContent = id;
+    name.textContent = id + ' ' + ROLES[role];
     row.append(name);
-    for (const number of [stats.blocks, stats.kills, stats.bashKills, stats.damage]) {
+    for (const number of [stats.blocks, stats.kills, stats.bashKills, stats.attackKills, stats.healing, stats.damage]) {
       row.insertCell().textContent = String(number);
     }
     return row;
@@ -191,7 +234,7 @@ function enterRun(reset) {
   if (!players.length || missingInput(players, now)) return false;
   if (reset) {
     roster = players;
-    run = createRun(roster.map(player => player.player));
+    run = runFor(roster);
     mouseTarget = undefined;
     announcement = null;
     painter.reset();
@@ -211,11 +254,10 @@ el('play').onclick = () => {
   if (mode !== 'playing') enterRun(mode !== 'paused');
 };
 el('restart').onclick = () => {
-  if (enterRun(true)) return;
   mode = 'ready';
   roster = availablePlayers();
   syncCards(roster);
-  run = createRun(roster.map(player => player.player));
+  run = runFor(roster);
   announcement = null;
   painter.reset();
   syncMenu();

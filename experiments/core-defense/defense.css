@@ -134,6 +134,34 @@ canvas { display: block; width: 100%; aspect-ratio: 1080 / 640; touch-action: no
 .primary:enabled:is(:hover, [data-pad-hover]) { background: #ffb980; border-color: #ffb980; }
 .primary:disabled { color: var(--hud-muted); border-color: var(--hud-rule); background: #365447; }
 .panel button:focus-visible { outline-color: var(--energy); }
+.role-picker { width: 100%; min-width: min(360px, 100%); }
+.role-players { display: grid; gap: 5px; }
+.role-row {
+  display: grid;
+  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 5px;
+}
+.role-row > .player-tag { margin-right: 4px; }
+.role-row > button { min-height: 35px; padding: 4px 8px; }
+.panel .role-row > button[aria-pressed="true"] {
+  color: var(--shade);
+  background: var(--player-color);
+  border-color: var(--player-color);
+}
+.panel .role-row > button[aria-pressed="true"]:is(:hover, [data-pad-hover]) {
+  background: color-mix(in srgb, var(--player-color) 74%, var(--cream));
+}
+.role-guide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 9px;
+  padding: 9px 0 2px;
+  border-top: 1px solid var(--hud-rule);
+}
+.role-guide dt { color: var(--cream); }
+.role-guide dd { color: var(--hud-muted); font-size: .76rem; line-height: 1.35; }
 .announcement {
   position: absolute;
   top: clamp(8px, 2.5vw, 20px);
@@ -180,7 +208,7 @@ canvas { display: block; width: 100%; aspect-ratio: 1080 / 640; touch-action: no
 .results dl { display: flex; justify-content: center; flex-wrap: wrap; gap: 7px 15px; margin: 0 0 11px; }
 .results dd { font: 750 .9rem/1.4 var(--mono); }
 .results table { width: 100%; border-collapse: collapse; background: var(--shade); font-size: .81rem; }
-.results :is(td, th) { border: 1px solid var(--hud-rule); padding: 5px 8px; }
+.results :is(td, th) { border: 1px solid var(--hud-rule); padding: 5px clamp(4px, 1vw, 8px); }
 .results th[scope="row"] { color: var(--player-color); }
 .results td { font-family: var(--mono); }
 
@@ -200,6 +228,8 @@ canvas { display: block; width: 100%; aspect-ratio: 1080 / 640; touch-action: no
   .overlay { position: relative; padding: 0; background: transparent; place-items: stretch; border-top: 1px solid var(--rule); }
   .panel { max-width: none; padding: 11px; border-radius: 0; border-width: 0; box-shadow: none; }
   .panel-crest { display: none; }
+  .role-row > button { padding-inline: 4px; }
+  .role-guide { gap: 5px; }
   .player-grid { display: flex; flex-wrap: wrap; }
   .player-card { flex: 1 1 112px; }
 }

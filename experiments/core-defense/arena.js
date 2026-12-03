@@ -1,8 +1,10 @@
-import {CORE, ENEMIES, ENEMY_DEBUTS, FIELD, GUARD, PROJECTILE, SCORE, SHIELD_BASH, WAVE, waveDifficulty} from './config.js';
+import {ASSASSIN, CORE, ENEMIES, ENEMY_DEBUTS, FIELD, FOOTPRINT, GUARD, GUNNER, PROJECTILE, SCORE,
+  SHIELD_BASH, WAVE, waveDifficulty} from './config.js';
 
 const TAU = 2 * Math.PI;
 const EPSILON = 1e-7;
 const ARC_COSINE = Math.cos(GUARD.shieldHalfAngle);
+const AIM_COSINE = Math.cos(GUNNER.aimHalfAngle);
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export const mix = (from, to, fraction) => from + (to - from) * fraction;
 export const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -15,20 +17,25 @@ function spawnGuard(guard, index, count) {
   guard.angle = guard.prevAngle = angle;
   guard.vx = guard.vy = guard.walk = 0;
   guard.bashCooldown = 0;
+  guard.abilityIn = guard.role === 'assassin' ? ASSASSIN.interval : 0;
+  guard.dash = null;
+  guard.stepDistance = 0;
+  guard.stepSide = -1;
   guard.hp = GUARD.health;
   guard.respawn = 0;
   guard.protectedFor = GUARD.protection;
 }
 
 export function createRun(players, random = Math.random) {
-  const guards = players.map((id, index) => {
-    const guard = {id, stats: {blocks: 0, kills: 0, bashKills: 0, damage: 0}, flash: 0};
+  const guards = players.map((player, index) => {
+    const {id, role = 'shield'} = typeof player === 'string' ? {id: player} : player;
+    const guard = {id, role, stats: {blocks: 0, kills: 0, bashKills: 0, attackKills: 0, healing: 0, damage: 0}, flash: 0};
     spawnGuard(guard, index, players.length);
     return guard;
   });
   return {
     random, guards, core: {hp: CORE.health, flash: 0}, time: 0, wave: 0, cleared: 0,
-    rest: WAVE.opening, spawnIn: 0, queued: [], enemies: [], bullets: [], events: [],
+    rest: WAVE.opening, spawnIn: 0, queued: [], enemies: [], bullets: [], events: [], footprints: [],
     score: 0, coreDamage: 0, finished: false, difficulty: null,
   };
 }
@@ -43,6 +50,43 @@ export function targetOnField(x, y) {
 
 function effect(run, type, x, y, color) {
   run.events.push({type, x, y, color});
+}
+
+function leaveFootprints(run, guard, distance) {
+  guard.stepDistance += distance;
+  if (guard.stepDistance < FOOTPRINT.spacing) return;
+  guard.stepDistance -= FOOTPRINT.spacing;
+  const direction = Math.atan2(guard.vy, guard.vx);
+  const dx = Math.cos(direction);
+  const dy = Math.sin(direction);
+  const offset = guard.stepSide * 7;
+  const back = 10 + guard.stepDistance;
+  const x = guard.x - dx * back - dy * offset;
+  const y = guard.y - dy * back + dx * offset;
+  run.footprints.push({x, y, direction, id: guard.id, expires: run.time + FOOTPRINT.life});
+  guard.stepSide *= -1;
+}
+
+function moveDash(run, guard, dt) {
+  if (guard.abilityIn <= EPSILON) {
+    guard.abilityIn += ASSASSIN.interval;
+    guard.dash = {left: ASSASSIN.duration, x: guard.x, y: guard.y, touched: new Set()};
+    effect(run, 'dash', guard.x, guard.y, guard.id);
+  }
+  if (!guard.dash || guard.dash.left <= EPSILON) {
+    guard.dash = null;
+    return false;
+  }
+
+  const elapsed = Math.min(dt, guard.dash.left);
+  const travel = elapsed * ASSASSIN.speed;
+  const destination = targetOnField(guard.x + Math.cos(guard.angle) * travel, guard.y + Math.sin(guard.angle) * travel);
+  guard.x = destination.x;
+  guard.y = destination.y;
+  guard.vx = (guard.x - guard.prevX) / dt;
+  guard.vy = (guard.y - guard.prevY) / dt;
+  guard.dash.left -= elapsed;
+  return true;
 }
 
 function moveGuard(run, guard, target, dt, index) {
@@ -61,6 +105,9 @@ function moveGuard(run, guard, target, dt, index) {
     return;
   }
 
+  guard.abilityIn = Math.max(0, guard.abilityIn - dt);
+  if (guard.role === 'assassin' && moveDash(run, guard, dt)) return;
+
   const dx = target ? target.x - guard.x : 0;
   const dy = target ? target.y - guard.y : 0;
   const distance = Math.hypot(dx, dy);
@@ -70,6 +117,7 @@ function moveGuard(run, guard, target, dt, index) {
   guard.x += guard.vx * dt;
   guard.y += guard.vy * dt;
   guard.walk += speed * dt * 0.06;
+  leaveFootprints(run, guard, speed * dt);
   if (speed > GUARD.facingSpeed) {
     const error = angleDelta(guard.angle, Math.atan2(guard.vy, guard.vx));
     const rotation = error * (1 - Math.exp(-dt / GUARD.turnResponse));
@@ -183,7 +231,7 @@ function hostileHit(run, x, y, dx, dy, vx, vy, radius) {
   if (coreTime !== null) closest = {type: 'core', time: coreTime};
   for (const guard of run.guards) {
     if (guard.hp <= 0) continue;
-    const shield = shieldHit(x, y, dx, dy, guard, radius);
+    const shield = guard.role === 'shield' ? shieldHit(x, y, dx, dy, guard, radius) : null;
     if (shield && vx * shield.nx + vy * shield.ny < 0 && (!closest || shield.time <= closest.time)) {
       closest = {type: 'shield', ...shield};
     }
@@ -209,8 +257,8 @@ function knockBack(enemy, vx, vy, stun) {
   enemy.dash = false;
 }
 
-function canBash({guard, nx, ny}) {
-  return guard.bashCooldown === 0 && guard.vx * nx + guard.vy * ny >= SHIELD_BASH.approachSpeed;
+function canBash({guard, nx, ny}, approachSpeed = SHIELD_BASH.approachSpeed) {
+  return guard.bashCooldown === 0 && guard.vx * nx + guard.vy * ny >= approachSpeed;
 }
 
 function bash(run, enemy, {guard, nx, ny, time}) {
@@ -225,20 +273,91 @@ function bash(run, enemy, {guard, nx, ny, time}) {
     SHIELD_BASH.stun * strength);
 }
 
+function closeBashContact(guard, enemy, radius, time) {
+  const dx = mix(enemy.prevX - guard.prevX, enemy.x - guard.x, time);
+  const dy = mix(enemy.prevY - guard.prevY, enemy.y - guard.y, time);
+  const distance = Math.hypot(dx, dy);
+  if (distance > GUARD.shieldRadius + radius) return null;
+
+  const facing = time === 0 ? guard.prevAngle : guard.angle;
+  const fx = Math.cos(facing);
+  const fy = Math.sin(facing);
+  const nx = distance > EPSILON ? dx / distance : fx;
+  const ny = distance > EPSILON ? dy / distance : fy;
+  const contact = {time, nx, ny, guard};
+  return nx * fx + ny * fy >= ARC_COSINE - EPSILON && canBash(contact, SHIELD_BASH.closeApproachSpeed) ? contact : null;
+}
+
 function bashWithShield(run, guard) {
-  if (guard.hp <= 0 || guard.bashCooldown > 0 || Math.hypot(guard.vx, guard.vy) < SHIELD_BASH.approachSpeed) return;
+  if (guard.hp <= 0 || guard.bashCooldown > 0 || Math.hypot(guard.vx, guard.vy) < SHIELD_BASH.closeApproachSpeed) return;
   let first = null;
   let target = null;
   for (const enemy of run.enemies) {
     if (enemy.hp <= 0 || enemy.entry > 0 || enemy.stunned > 0) continue;
-    const contact = shieldHit(enemy.prevX, enemy.prevY, enemy.x - enemy.prevX, enemy.y - enemy.prevY,
-      guard, ENEMIES[enemy.kind].radius);
-    if (contact && (!first || contact.time < first.time) && canBash(contact)) {
+    const radius = ENEMIES[enemy.kind].radius;
+    const sweep = shieldHit(enemy.prevX, enemy.prevY, enemy.x - enemy.prevX, enemy.y - enemy.prevY, guard, radius);
+    // At close range the enemy can already be inside the shield's arc at the start of the step.
+    const contact = sweep && canBash(sweep) ? sweep :
+      closeBashContact(guard, enemy, radius, 0) ?? closeBashContact(guard, enemy, radius, 1);
+    if (contact && (!first || contact.time < first.time)) {
       first = contact;
       target = enemy;
     }
   }
   if (first) bash(run, target, first);
+}
+
+function fireGunner(run, guard) {
+  if (guard.abilityIn > 0) return;
+  const fx = Math.cos(guard.angle);
+  const fy = Math.sin(guard.angle);
+  let aim = null;
+  let nearest = GUNNER.range;
+  for (const enemy of run.enemies) {
+    if (enemy.hp <= 0 || enemy.entry > 0) continue;
+    const dx = enemy.x - guard.x;
+    const dy = enemy.y - guard.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > nearest || fx * dx + fy * dy < distance * AIM_COSINE) continue;
+    nearest = distance;
+    aim = distance > EPSILON ? {x: dx / distance, y: dy / distance} : {x: fx, y: fy};
+  }
+  if (!aim) return;
+
+  const muzzle = Math.min(GUNNER.muzzle, nearest);
+  const x = guard.x + aim.x * muzzle;
+  const y = guard.y + aim.y * muzzle;
+  run.bullets.push({
+    ...GUNNER.bullet, x, y, prevX: x, prevY: y, owner: guard, killStat: 'attackKills',
+    vx: aim.x * GUNNER.bullet.speed, vy: aim.y * GUNNER.bullet.speed,
+  });
+  guard.abilityIn = GUNNER.cooldown;
+  effect(run, 'gunfire', x, y, guard.id);
+}
+
+function dashContact(guard, target, radius) {
+  const dx = target.prevX - guard.prevX;
+  const dy = target.prevY - guard.prevY;
+  return circleHit(dx, dy, target.x - guard.x - dx, target.y - guard.y - dy, ASSASSIN.reach + radius) !== null;
+}
+
+function resolveDash(run, guard) {
+  if (guard.hp <= 0 || !guard.dash || (guard.vx === 0 && guard.vy === 0)) return;
+  const {touched} = guard.dash;
+  for (const enemy of run.enemies) {
+    if (enemy.hp <= 0 || enemy.entry > 0 || touched.has(enemy) || !dashContact(guard, enemy, ENEMIES[enemy.kind].radius)) continue;
+    touched.add(enemy);
+    hitEnemy(run, enemy, ASSASSIN.damage, guard, 'attackKills');
+    effect(run, 'dash-hit', enemy.x, enemy.y, guard.id);
+  }
+  for (const ally of run.guards) {
+    if (ally === guard || ally.hp <= 0 || ally.hp >= GUARD.health || touched.has(ally) || !dashContact(guard, ally, GUARD.radius)) continue;
+    touched.add(ally);
+    const amount = Math.min(GUARD.health - ally.hp, ASSASSIN.heal);
+    ally.hp += amount;
+    guard.stats.healing += amount;
+    effect(run, 'heal', ally.x, ally.y, '#98e8b3');
+  }
 }
 
 function createBullet(run, enemy, angle) {
@@ -300,6 +419,11 @@ function moveCharger(run, enemy, info, distance, dt) {
       knockBack(enemy, hit.nx * info.knockback, hit.ny * info.knockback, info.knockTime);
     }
   } else {
+    const close = hit.guard.role === 'shield' ? closeBashContact(hit.guard, enemy, info.radius, 0) : null;
+    if (close) {
+      bash(run, enemy, close);
+      return;
+    }
     hitGuard(run, hit.guard, info.impact, enemy.x, enemy.y);
     // A ram glances off the body after dealing damage.
     const escape = Math.atan2(enemy.y - hit.guard.y, enemy.x - hit.guard.x) + Math.PI / 5;
@@ -357,7 +481,7 @@ function moveEnemy(run, enemy, dt) {
   }
 }
 
-function moveReflected(run, bullet, dx, dy, since) {
+function moveFriendly(run, bullet, dx, dy, since) {
   let first = 1;
   let target = null;
   for (const enemy of run.enemies) {
@@ -374,7 +498,7 @@ function moveReflected(run, bullet, dx, dy, since) {
   bullet.x += dx * first;
   bullet.y += dy * first;
   if (target) {
-    hitEnemy(run, target, bullet.reflected, bullet.owner, 'kills');
+    hitEnemy(run, target, bullet.damage, bullet.owner, bullet.killStat);
     bullet.life = 0;
   }
 }
@@ -386,7 +510,7 @@ function moveBullet(run, bullet, dt) {
   const dx = bullet.vx * dt;
   const dy = bullet.vy * dt;
   if (bullet.owner) {
-    moveReflected(run, bullet, dx, dy, 0);
+    moveFriendly(run, bullet, dx, dy, 0);
     return;
   }
   const hit = hostileHit(run, bullet.x, bullet.y, dx, dy, bullet.vx, bullet.vy, bullet.radius);
@@ -398,11 +522,13 @@ function moveBullet(run, bullet, dt) {
     bullet.vx = (bullet.vx - 2 * dot * hit.nx) * PROJECTILE.reboundSpeed;
     bullet.vy = (bullet.vy - 2 * dot * hit.ny) * PROJECTILE.reboundSpeed;
     bullet.owner = hit.guard;
+    bullet.damage = bullet.reflected;
+    bullet.killStat = 'kills';
     bullet.life = PROJECTILE.reboundLife;
     const leftover = dt * (1 - hit.time);
     block(run, hit.guard, bullet.x, bullet.y);
     // Preserve the remaining sweep so a fast reflection can hit at close range.
-    moveReflected(run, bullet, bullet.vx * leftover, bullet.vy * leftover, hit.time);
+    moveFriendly(run, bullet, bullet.vx * leftover, bullet.vy * leftover, hit.time);
   } else {
     if (hit.type === 'core') hitCore(run, bullet.damage, bullet.x, bullet.y);
     else hitGuard(run, hit.guard, bullet.damage, bullet.x, bullet.y);
@@ -422,12 +548,16 @@ function endWave(run) {
 export function step(run, targets, dt = FIELD.step) {
   if (run.finished) return;
   run.time += dt;
+  while (run.footprints[0]?.expires <= run.time) run.footprints.shift();
   run.core.flash = Math.max(0, run.core.flash - dt);
   run.guards.forEach((guard, index) => moveGuard(run, guard, targets[index], dt, index));
   if (run.rest !== null) {
     run.rest -= dt;
     if (run.rest <= 0) beginWave(run);
-    else return;
+    else {
+      for (const guard of run.guards) resolveDash(run, guard);
+      return;
+    }
   }
   run.spawnIn = Math.max(0, run.spawnIn - dt);
   if (run.queued.length && run.spawnIn === 0 && run.enemies.length < run.difficulty.activeLimit) {
@@ -438,7 +568,12 @@ export function step(run, targets, dt = FIELD.step) {
     moveEnemy(run, enemy, dt);
     if (run.finished) return;
   }
-  for (const guard of run.guards) bashWithShield(run, guard);
+  for (const guard of run.guards) {
+    if (guard.hp <= 0) continue;
+    if (guard.role === 'shield') bashWithShield(run, guard);
+    else if (guard.role === 'gunner') fireGunner(run, guard);
+    else if (guard.role === 'assassin') resolveDash(run, guard);
+  }
   for (const bullet of run.bullets) {
     moveBullet(run, bullet, dt);
     if (run.finished) return;

@@ -1,4 +1,4 @@
-import {CORE, ENEMIES, FIELD, GUARD, PLAYER_COLORS} from './config.js';
+import {ASSASSIN, CORE, ENEMIES, FIELD, FOOTPRINT, GUARD, PLAYER_COLORS} from './config.js';
 import {mix, mixAngle} from './arena.js';
 
 const {width: WIDTH, height: HEIGHT} = FIELD;
@@ -209,7 +209,48 @@ function label(ctx, text, x, y, color) {
   ctx.fillText(text, x, y);
 }
 
-function drawGuard(ctx, guard, alpha, time) {
+function drawFootprints(ctx, run) {
+  for (const {x, y, direction, id, expires} of run.footprints) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(direction);
+    ctx.globalAlpha = Math.max(0, (expires - run.time) / FOOTPRINT.life) * 0.54;
+    polygon(ctx, [[-5, -3], [0, -3], [4, -2], [6, 0], [4, 3], [-5, 3]], '#304e48');
+    line(ctx, 1, -2, 1, 2, PLAYER_COLORS[id], 1.6);
+    ctx.restore();
+  }
+}
+
+function drawDash(ctx, guard, x, y, color) {
+  const distance = Math.hypot(x - guard.dash.x, y - guard.dash.y);
+  const length = Math.min(82, distance);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(guard.angle);
+  polygon(ctx, [[-length - 10, 0], [-15, -15], [8, -8], [4, 9], [-19, 15]], color + '62');
+  for (const side of [-1, 1]) {
+    line(ctx, -length - 9, side * 10, -9, side * 8, color + 'c4', 2);
+    line(ctx, -length * .55 - 9, side * 18, 12, side * 15, '#fff4d6ae', 1.8);
+  }
+  ctx.restore();
+}
+
+function drawShield(ctx, guard, color) {
+  const radius = GUARD.shieldRadius;
+  const half = GUARD.shieldHalfAngle;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, -half, half);
+  ctx.arc(0, 0, radius - 11, half, -half, true);
+  ctx.closePath();
+  ctx.fillStyle = color + (guard.flash > 0 ? '92' : '62');
+  ctx.fill();
+  arc(ctx, 0, 0, radius, -half, half, '#416754b8', 5.5);
+  arc(ctx, 0, 0, radius, -half, half, guard.flash > 0 ? '#fff9d7' : color, 3);
+  arc(ctx, 0, 0, radius - 5, -half + 0.12, -0.05, '#f5f2d7b5', 1.2);
+  arc(ctx, 0, 0, radius - 5, 0.07, half - 0.12, '#f5f2d774', 1.2);
+}
+
+function drawGuard(ctx, guard, alpha, time, reducedMotion) {
   const color = PLAYER_COLORS[guard.id];
   const [base, highlight] = guardShells[guard.id];
   const x = mix(guard.prevX, guard.x, alpha);
@@ -219,11 +260,12 @@ function drawGuard(ctx, guard, alpha, time) {
     label(ctx, guard.id, x, y, color);
     return;
   }
+  if (guard.dash && !reducedMotion) drawDash(ctx, guard, x, y, color);
   ctx.save();
   ctx.translate(x, y);
   disk(ctx, 4, 5, 17, '#526c5670');
   ctx.rotate(mixAngle(guard.prevAngle, guard.angle, alpha));
-  const stride = Math.sin(guard.walk) * Math.min(4, Math.hypot(guard.vx, guard.vy) / 70);
+  const stride = guard.dash ? 4 : Math.sin(guard.walk) * Math.min(4, Math.hypot(guard.vx, guard.vy) / 70);
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.translate(stride * side, side * 7);
@@ -239,22 +281,21 @@ function drawGuard(ctx, guard, alpha, time) {
     base, '#3b554c', 1.5);
   polygon(ctx, [[-10, -8], [-4, -13], [6, -9], [-1, -5]], highlight);
   polygon(ctx, [[-7, -7], [4, -9], [10, -5], [11, 3], [5, 9], [-5, 8], [-9, 2]],
-    '#efe3bc', '#516457', 1.5);
+    guard.role === 'assassin' ? '#304c49' : '#efe3bc', '#516457', 1.5);
   polygon(ctx, [[2, -7], [9, -5], [10, 3], [5, 7], [3, 4]], '#45685f');
   line(ctx, 6, -4, 7, 0, color, 2);
   line(ctx, 7, 0, 6, 4, color, 2);
-  const radius = GUARD.shieldRadius;
-  const half = GUARD.shieldHalfAngle;
-  ctx.beginPath();
-  ctx.arc(0, 0, radius, -half, half);
-  ctx.arc(0, 0, radius - 11, half, -half, true);
-  ctx.closePath();
-  ctx.fillStyle = color + (guard.flash > 0 ? '92' : '62');
-  ctx.fill();
-  arc(ctx, 0, 0, radius, -half, half, '#416754b8', 5.5);
-  arc(ctx, 0, 0, radius, -half, half, guard.flash > 0 ? '#fff9d7' : color, 3);
-  arc(ctx, 0, 0, radius - 5, -half + 0.12, -0.05, '#f5f2d7b5', 1.2);
-  arc(ctx, 0, 0, radius - 5, 0.07, half - 0.12, '#f5f2d774', 1.2);
+  if (guard.role === 'shield') drawShield(ctx, guard, color);
+  else if (guard.role === 'gunner') {
+    polygon(ctx, [[5, 7], [12, 4], [20, 4], [24, 7], [24, 12], [13, 13], [8, 16]], '#354d47', '#263e37', 1.5);
+    line(ctx, 16, 6, 22, 6, color, 2.5);
+  } else if (guard.role === 'assassin') {
+    for (const side of [-1, 1]) {
+      polygon(ctx, [[7, side * 14], [14, side * 19], [24, side * 14], [15, side * 13]], '#eeeacd', base, 1.5);
+    }
+    const progress = 1 - guard.abilityIn / ASSASSIN.interval;
+    if (!guard.dash && progress > 0) arc(ctx, 0, 0, 25, 0, TAU * progress, color + 'aa', 1.8);
+  }
   if (guard.protectedFor > 0) arc(ctx, 0, 0, 21, time * 2, time * 2 + 1.7, color + 'ad', 1.5);
   ctx.restore();
   label(ctx, guard.id, x, y - 22, color);
@@ -369,7 +410,8 @@ export function createPainter(canvas) {
   resize();
 
   function burst(event) {
-    const size = {block: 16, bash: 24, destroy: 23, 'core-hit': 20, 'guard-hit': 12, respawn: 18, end: 32, burst: 13};
+    const size = {block: 16, bash: 24, gunfire: 4, dash: 8, 'dash-hit': 11, heal: 10,
+      destroy: 23, 'core-hit': 20, 'guard-hit': 12, respawn: 18, end: 32, burst: 13};
     const color = PLAYER_COLORS[event.color] || event.color || colors[event.type];
     if (!color) return;
     const count = reducedMotion ? 4 : size[event.type] ?? 6;
@@ -384,9 +426,10 @@ export function createPainter(canvas) {
 
   function draw(run, alpha, time, dt, events) {
     ctx.drawImage(floor, 0, 0);
+    drawFootprints(ctx, run);
     drawCore(ctx, run.core, time, reducedMotion);
     for (const enemy of run.enemies) drawEnemy(ctx, enemy, alpha, time);
-    for (const guard of run.guards) drawGuard(ctx, guard, alpha, time);
+    for (const guard of run.guards) drawGuard(ctx, guard, alpha, time, reducedMotion);
     for (const bullet of run.bullets) drawBullet(ctx, bullet, alpha);
     for (const event of events) burst(event);
     for (let index = particles.length - 1; index >= 0; index--) {

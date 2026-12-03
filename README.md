@@ -29,9 +29,13 @@ Open [MagPad Arcade](http://127.0.0.1:8766/). Assign an input to **P1**, **P2**,
 
 Move the magnet away before measuring background, then return it to the pad. Each player's cursor has a colored label. Move a cursor near a side of the game shelf to scroll. Move the magnet, then hold the cursor over a game or menu link to select it. The host keeps connections open across pages, and a game can start or resume from any tracked position.
 
-Brick Rink takes the first two assigned players in P1, P2, P3 order. With one player assigned, the CPU takes the second side. Move your magnet or mouse to position your striker. River Run uses the first assigned player's input. Move left or right to steer and up or down to control speed.
+Brick Rink takes the first two assigned players in P1, P2, P3 order. With one player assigned, the CPU takes the second side. Move your magnet or mouse to position your striker.
 
-**Core Defense** is a cooperative survival game for one to three assigned players. Move a MagPad magnet or the assigned mouse to steer a guard. The shield faces your direction of travel and holds its last direction when you stop. Ram enemies with the front of the shield or reflect their shots back at them to defend the shared reactor. Every fifth wave brings a boss. The standalone game page also supports the mouse and arrow keys.
+**River Run** uses the first assigned player's input. Move left or right to steer and up or down to control speed.
+
+![River Run gameplay showing the boat dodging rocks and passing under the timber bridge](experiments/river-run/gameplay.gif)
+
+**Core Defense** is a cooperative survival game for one to three assigned players. Choose a role for each player before the round, then move a MagPad magnet or the assigned mouse to steer. The shield soldier bashes enemies and reflects shots from the front. The gunner automatically shoots enemies ahead. The assassin dashes in the direction they face every 1.5 seconds, damaging crossed enemies and healing crossed teammates. Every fifth wave brings a boss. The standalone game page also supports the mouse and arrow keys.
 
 The Controller page shows the selected player's live coordinates. The motion smoothing switch and 50–200% sensitivity slider apply to MagPad input in menus and games. The browser remembers both settings. Sensitivity defaults to 100%, and adjusting it keeps the center and edges of the calibrated area reachable.
 

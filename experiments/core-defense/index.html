@@ -37,24 +37,32 @@
   </section>
 
   <section class="arena" aria-label="核心防禦戰場">
-    <canvas id="arena" width="1080" height="640" aria-label="俯視戰場。用正面盾牌撞擊敵人或反彈子彈。"></canvas>
+    <canvas id="arena" width="1080" height="640" aria-label="俯視戰場"></canvas>
     <div class="announcement" id="announcement" hidden></div>
     <div id="overlay" class="overlay">
       <section class="panel" aria-labelledby="menu-title">
         <div class="panel-crest" aria-hidden="true"><span></span></div>
         <h2 id="menu-title">守住能量核心</h2>
-        <p id="menu-hint">用正面盾牌撞退敵人，或反彈子彈造成更高傷害。</p>
+        <p id="menu-hint">為每位玩家選擇職業。</p>
         <p id="input-status" class="input-status" role="status"></p>
         <section id="results" class="results" aria-label="本場統計" hidden>
           <dl id="team-results"></dl>
           <table>
-            <thead><tr><th scope="col">玩家</th><th scope="col">格擋</th><th scope="col">反彈擊殺</th><th scope="col">盾擊擊殺</th><th scope="col">承受傷害</th></tr></thead>
+            <thead><tr><th scope="col">玩家</th><th scope="col">格擋</th><th scope="col">反彈擊殺</th><th scope="col">盾擊擊殺</th><th scope="col">射擊／衝刺擊殺</th><th scope="col">治療</th><th scope="col">承受傷害</th></tr></thead>
             <tbody id="player-results"></tbody>
           </table>
         </section>
+        <section class="role-picker" id="role-picker" aria-label="選擇職業" hidden>
+          <div class="role-players" id="role-players"></div>
+          <dl class="role-guide">
+            <div><dt>盾兵</dt><dd>正面格擋、反彈與盾擊</dd></div>
+            <div><dt>槍手</dt><dd>自動射擊前方敵人</dd></div>
+            <div><dt>刺客</dt><dd>每 1.5 秒衝刺，傷敵並治療經過的隊友</dd></div>
+          </dl>
+        </section>
         <div class="menu-actions">
           <button class="primary" id="play" type="button" data-pad-menu>開始防守 <span aria-hidden="true">→</span></button>
-          <button id="restart" type="button" data-pad-menu hidden>重新開始</button>
+          <button id="restart" type="button" data-pad-menu hidden>重新選職業</button>
         </div>
       </section>
     </div>
