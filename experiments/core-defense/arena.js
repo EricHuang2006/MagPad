@@ -4,7 +4,6 @@ import {ASSASSIN, CORE, ENEMIES, ENEMY_DEBUTS, FIELD, FOOTPRINT, GUARD, GUNNER, 
 const TAU = 2 * Math.PI;
 const EPSILON = 1e-7;
 const ARC_COSINE = Math.cos(GUARD.shieldHalfAngle);
-const AIM_COSINE = Math.cos(GUNNER.aimHalfAngle);
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export const mix = (from, to, fraction) => from + (to - from) * fraction;
 export const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -19,6 +18,7 @@ function spawnGuard(guard, index, count) {
   guard.bashCooldown = 0;
   guard.abilityIn = guard.role === 'assassin' ? ASSASSIN.interval : 0;
   guard.dash = null;
+  guard.dashLanding = null;
   guard.stepDistance = 0;
   guard.stepSide = -1;
   guard.hp = GUARD.health;
@@ -89,6 +89,12 @@ function moveDash(run, guard, dt) {
   return true;
 }
 
+function axisAfterDash(value, anchor, landing, limit) {
+  if (value === anchor) return landing;
+  const edge = value < anchor ? FIELD.margin : limit - FIELD.margin;
+  return mix(landing, edge, (value - anchor) / (edge - anchor));
+}
+
 function moveGuard(run, guard, target, dt, index) {
   guard.prevX = guard.x;
   guard.prevY = guard.y;
@@ -106,7 +112,23 @@ function moveGuard(run, guard, target, dt, index) {
   }
 
   guard.abilityIn = Math.max(0, guard.abilityIn - dt);
-  if (guard.role === 'assassin' && moveDash(run, guard, dt)) return;
+  if (guard.role === 'assassin' && moveDash(run, guard, dt)) {
+    // The held input now points to the landing position. Further movement still reaches the field edges.
+    if (guard.dash.left <= EPSILON) {
+      guard.dashLanding = {x: guard.x, y: guard.y, input: target && targetOnField(target.x, target.y)};
+    }
+    return;
+  }
+
+  const landing = guard.dashLanding;
+  if (landing && target) {
+    const input = targetOnField(target.x, target.y);
+    const anchor = landing.input ??= input;
+    target = {
+      x: axisAfterDash(input.x, anchor.x, landing.x, FIELD.width),
+      y: axisAfterDash(input.y, anchor.y, landing.y, FIELD.height),
+    };
+  }
 
   const dx = target ? target.x - guard.x : 0;
   const dy = target ? target.y - guard.y : 0;
@@ -230,7 +252,8 @@ function hostileHit(run, x, y, dx, dy, vx, vy, radius) {
   const coreTime = circleHit(x - CORE.x, y - CORE.y, dx, dy, CORE.radius + radius);
   if (coreTime !== null) closest = {type: 'core', time: coreTime};
   for (const guard of run.guards) {
-    if (guard.hp <= 0) continue;
+    // A dash stays active through its final movement step, letting incoming attacks pass through.
+    if (guard.hp <= 0 || guard.dash) continue;
     const shield = guard.role === 'shield' ? shieldHit(x, y, dx, dy, guard, radius) : null;
     if (shield && vx * shield.nx + vy * shield.ny < 0 && (!closest || shield.time <= closest.time)) {
       closest = {type: 'shield', ...shield};
@@ -309,27 +332,13 @@ function bashWithShield(run, guard) {
 
 function fireGunner(run, guard) {
   if (guard.abilityIn > 0) return;
-  const fx = Math.cos(guard.angle);
-  const fy = Math.sin(guard.angle);
-  let aim = null;
-  let nearest = GUNNER.range;
-  for (const enemy of run.enemies) {
-    if (enemy.hp <= 0 || enemy.entry > 0) continue;
-    const dx = enemy.x - guard.x;
-    const dy = enemy.y - guard.y;
-    const distance = Math.hypot(dx, dy);
-    if (distance > nearest || fx * dx + fy * dy < distance * AIM_COSINE) continue;
-    nearest = distance;
-    aim = distance > EPSILON ? {x: dx / distance, y: dy / distance} : {x: fx, y: fy};
-  }
-  if (!aim) return;
-
-  const muzzle = Math.min(GUNNER.muzzle, nearest);
-  const x = guard.x + aim.x * muzzle;
-  const y = guard.y + aim.y * muzzle;
+  const dx = Math.cos(guard.angle);
+  const dy = Math.sin(guard.angle);
+  const x = guard.x + dx * GUNNER.muzzle;
+  const y = guard.y + dy * GUNNER.muzzle;
   run.bullets.push({
     ...GUNNER.bullet, x, y, prevX: x, prevY: y, owner: guard, killStat: 'attackKills',
-    vx: aim.x * GUNNER.bullet.speed, vy: aim.y * GUNNER.bullet.speed,
+    vx: dx * GUNNER.bullet.speed, vy: dy * GUNNER.bullet.speed,
   });
   guard.abilityIn = GUNNER.cooldown;
   effect(run, 'gunfire', x, y, guard.id);
@@ -554,19 +563,17 @@ export function step(run, targets, dt = FIELD.step) {
   if (run.rest !== null) {
     run.rest -= dt;
     if (run.rest <= 0) beginWave(run);
-    else {
-      for (const guard of run.guards) resolveDash(run, guard);
-      return;
+  }
+  if (run.rest === null) {
+    run.spawnIn = Math.max(0, run.spawnIn - dt);
+    if (run.queued.length && run.spawnIn === 0 && run.enemies.length < run.difficulty.activeLimit) {
+      spawnEnemy(run, run.queued.shift());
+      run.spawnIn = run.difficulty.gap;
     }
-  }
-  run.spawnIn = Math.max(0, run.spawnIn - dt);
-  if (run.queued.length && run.spawnIn === 0 && run.enemies.length < run.difficulty.activeLimit) {
-    spawnEnemy(run, run.queued.shift());
-    run.spawnIn = run.difficulty.gap;
-  }
-  for (const enemy of run.enemies) {
-    moveEnemy(run, enemy, dt);
-    if (run.finished) return;
+    for (const enemy of run.enemies) {
+      moveEnemy(run, enemy, dt);
+      if (run.finished) return;
+    }
   }
   for (const guard of run.guards) {
     if (guard.hp <= 0) continue;
@@ -582,5 +589,5 @@ export function step(run, targets, dt = FIELD.step) {
   run.enemies = run.enemies.filter(enemy => enemy.hp > 0);
   run.bullets = run.bullets.filter(bullet => bullet.life > 0 &&
     bullet.x > -edge && bullet.x < FIELD.width + edge && bullet.y > -edge && bullet.y < FIELD.height + edge);
-  if (!remainingEnemies(run)) endWave(run);
+  if (run.rest === null && !remainingEnemies(run)) endWave(run);
 }

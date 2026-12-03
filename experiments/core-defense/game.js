@@ -1,4 +1,4 @@
-import {findHostLobby, installLobbyMenu} from '../shared/host-pad.js';
+import {findHostLobby, installLobbyMenu, PAD_SELECT} from '../shared/host-pad.js';
 import {createRun, remainingEnemies, step, targetOnField} from './arena.js';
 import {CORE, FIELD, GUARD, ROLES} from './config.js';
 import {createPainter} from './paint.js';
@@ -61,12 +61,12 @@ function runFor(players) {
 }
 
 function syncRolePicker(players) {
-  const key = players.map(({player}) => player).join(',');
+  const key = players.map(({player, transport}) => `${player}:${transport}`).join(',');
   el('role-picker').hidden = !players.length;
   if (key === rolePlayers) return;
   rolePlayers = key;
 
-  el('role-players').replaceChildren(...players.map(({player}) => {
+  el('role-players').replaceChildren(...players.map(({player, transport}) => {
     const row = document.createElement('div');
     row.className = 'role-row';
     row.dataset.player = player;
@@ -80,14 +80,24 @@ function syncRolePicker(players) {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.padMenu = '';
+      button.dataset.padPlayer = player;
+      button.tabIndex = transport === 'mouse' ? 0 : -1;
       button.textContent = label;
       button.setAttribute('aria-pressed', String(roles.get(player) === role));
-      button.onclick = () => {
+      const choose = () => {
+        if (mode !== 'ready' && mode !== 'finished') return;
         roles.set(player, role);
         for (const option of options) option.setAttribute('aria-pressed', String(option === button));
         if (mode === 'ready') run = runFor(roster);
         updateHud(performance.now());
       };
+      button.onclick = () => {
+        const mouse = lobby ? lobby.mouse : localMouse;
+        if (mouse?.player === player) choose();
+      };
+      button.addEventListener(PAD_SELECT, event => {
+        if (event.detail === player) choose();
+      });
       return button;
     });
     row.append(...options);
@@ -174,7 +184,7 @@ function syncMenu() {
   el('results').hidden = mode !== 'finished';
   el('role-picker').hidden = mode !== 'ready' && mode !== 'finished';
   const menus = {
-    ready: ['守住能量核心', '為每位玩家選擇職業。', '開始防守'],
+    ready: ['守住能量核心', '用自己的滑鼠或 MagPad 選擇職業。', '開始防守'],
     paused: ['防守暫停', pauseMessage, '繼續防守'],
     finished: ['核心失守', '本場防守結束。', '再玩一次'],
   };

@@ -2,6 +2,7 @@ import {PadMotion} from './pad-motion.js';
 
 const INPUT_TIMEOUT = 350;
 const DWELL_TIME = 1100;
+export const PAD_SELECT = 'magpad-select';
 
 export async function hostRequest(path, body) {
   const options = body === undefined ? {} : {
@@ -164,10 +165,11 @@ function installPadMenu(pad, menuOpen, onPointer, allowMouse) {
     const scrolling = onPointer?.(moved ? {x, y} : null);
     const mouseActive = !allowMouse() && now - mouseAt < 650;
     const hit = moved && !scrolling && !mouseActive ? document.elementFromPoint(x, y)?.closest('[data-pad-menu]') ?? null : null;
+    const owner = hit?.dataset.padPlayer;
     pointer.hidden = false;
     pointer.style.translate = `${x}px ${y}px`;
     pointer.classList.toggle('pad-pointer-right', x > innerWidth - 65);
-    selectTarget(hit?.matches(':disabled') ? null : hit, now);
+    selectTarget(hit && (!owner || owner === pad.player) && !hit.matches(':disabled') ? hit : null, now);
     const progress = target ? Math.min(1, (now - started) / DWELL_TIME) : 0;
     pointer.style.setProperty('--dwell', `${progress * 360}deg`);
     if (progress === 1) {
@@ -175,7 +177,8 @@ function installPadMenu(pad, menuOpen, onPointer, allowMouse) {
       selectTarget(null, now);
       startPosition = position;
       moved = false;
-      action.click();
+      if (action.dataset.padPlayer) action.dispatchEvent(new CustomEvent(PAD_SELECT, {detail: pad.player}));
+      else action.click();
     }
   }
   requestAnimationFrame(update);

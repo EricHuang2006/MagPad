@@ -35,7 +35,7 @@ Brick Rink takes the first two assigned players in P1, P2, P3 order. With one pl
 
 ![River Run gameplay showing the boat dodging rocks and passing under the timber bridge](experiments/river-run/gameplay.gif)
 
-**Core Defense** is a cooperative survival game for one to three assigned players. Choose a role for each player before the round, then move a MagPad magnet or the assigned mouse to steer. The shield soldier bashes enemies and reflects shots from the front. The gunner automatically shoots enemies ahead. The assassin dashes in the direction they face every 1.5 seconds, damaging crossed enemies and healing crossed teammates. Every fifth wave brings a boss. The standalone game page also supports the mouse and arrow keys.
+**Core Defense** is a cooperative survival game for one to three assigned players. Each player uses their assigned mouse or MagPad to choose their own role before the round. Move the mouse or MagPad magnet to steer. The shield soldier bashes enemies and reflects shots from the front. The gunner fires in the direction they face every 0.45 seconds. The assassin dashes in the direction they face every 1.5 seconds, then stays where they land. During the dash, they are immune to damage, damage crossed enemies, and heal crossed teammates. Every fifth wave brings a boss. The standalone game page also supports the mouse and arrow keys.
 
 The Controller page shows the selected player's live coordinates. The motion smoothing switch and 50–200% sensitivity slider apply to MagPad input in menus and games. The browser remembers both settings. Sensitivity defaults to 100%, and adjusting it keeps the center and edges of the calibrated area reachable.
 
