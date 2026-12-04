@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f1e6">
+  <title>Mag Curling · MagPad Arcade</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../shared/host-pad.css">
+  <link rel="stylesheet" href="curling.css">
+</head>
+<body>
+<main>
+  <header class="top-bar">
+    <a class="back button" href="../" data-pad-menu><span aria-hidden="true">←</span> 遊戲大廳</a>
+    <h1>Mag <span>Curling</span></h1>
+    <div class="actions">
+      <button id="sound" type="button" aria-pressed="true">音效</button>
+      <button id="pause" type="button" disabled>暫停</button>
+    </div>
+  </header>
+
+  <section class="dashboard" aria-label="比賽狀態">
+    <div class="end-badge">
+      <span class="badge-label">局數</span>
+      <strong id="end-label">第 1 / 3 局</strong>
+    </div>
+    <div class="turn-badge" id="turn-badge">
+      <span class="turn-dot" aria-hidden="true"></span>
+      <div>
+        <span class="badge-label">目前輪次</span>
+        <strong id="turn-owner">P1</strong>
+      </div>
+      <div class="stone-pips" id="stone-pips" aria-label="剩餘冰壺"></div>
+    </div>
+    <div class="house-badge">
+      <span class="badge-label">大本營戰況</span>
+      <strong id="house-status">尚無冰壺進入</strong>
+    </div>
+    <div class="scoreboard" id="scoreboard" aria-label="玩家分數"></div>
+  </section>
+
+  <section class="rink-stage" aria-label="3D 刷冰大賽冰道">
+    <canvas id="rink" width="1080" height="608" aria-label="3D 冰壺賽道"></canvas>
+    <canvas id="minimap" class="minimap" width="140" height="280" aria-label="冰道俯視小地圖"></canvas>
+    <div class="announcement" id="announcement" hidden></div>
+    <div id="overlay" class="overlay">
+      <section class="panel" aria-labelledby="menu-title">
+        <div class="panel-crest" aria-hidden="true"><span></span></div>
+        <h2 id="menu-title">3D 磁力冰壺刷冰大賽</h2>
+        <p id="menu-hint">移到下方起點握住冰壺，往前推過紅線即緩慢滑出！</p>
+        <p id="input-status" class="input-status" role="status"></p>
+        <dl class="control-guide" id="control-guide">
+          <div><dt>1. 往前推壺</dt><dd>移到下方起點握住冰壺，往前推過紅線（HOG）即依推力與角度慢速滑出。</dd></div>
+          <div><dt>2. 左右刷冰</dt><dd>滑行時快速左右來回刷冰可延長距離，偏左或偏右刷可微調弧線。</dd></div>
+        </dl>
+        <section id="results" class="results" aria-label="比賽統計" hidden>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">玩家</th>
+                <th scope="col">總分</th>
+                <th scope="col">得分局數</th>
+                <th scope="col">撞飛對手</th>
+                <th scope="col">最接近紅心</th>
+              </tr>
+            </thead>
+            <tbody id="player-results"></tbody>
+          </table>
+        </section>
+        <div class="menu-actions">
+          <button class="primary" id="play" type="button" data-pad-menu>開始比賽 <span aria-hidden="true">→</span></button>
+          <button id="restart" type="button" data-pad-menu hidden>重新開局</button>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <footer class="phase-bar" aria-label="操作提示與刷冰力度">
+    <p id="phase-hint">準備開始：可由 1–3 位玩家輪流操作（單人時與電腦對戰）。</p>
+    <div class="sweep-gauge" aria-label="刷冰力度">
+      <span>刷冰力度</span>
+      <meter id="sweep-meter" min="0" max="1" value="0"></meter>
+    </div>
+  </footer>
+</main>
+<script type="module" src="game.js"></script>
+</body>
+</html>

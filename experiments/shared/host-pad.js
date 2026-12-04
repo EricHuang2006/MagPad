@@ -177,8 +177,11 @@ function installPadMenu(pad, menuOpen, onPointer, allowMouse) {
       selectTarget(null, now);
       startPosition = position;
       moved = false;
-      if (action.dataset.padPlayer) action.dispatchEvent(new CustomEvent(PAD_SELECT, {detail: pad.player}));
-      else action.click();
+      if (action.dataset.padPlayer || action.hasAttribute('data-pad-select')) {
+        action.dispatchEvent(new CustomEvent(PAD_SELECT, {detail: pad.player}));
+      } else {
+        action.click();
+      }
     }
   }
   requestAnimationFrame(update);

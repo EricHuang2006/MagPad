@@ -31,11 +31,15 @@ Move the magnet away before measuring background, then return it to the pad. Eac
 
 Brick Rink takes the first two assigned players in P1, P2, P3 order. With one player assigned, the CPU takes the second side. Move your magnet or mouse to position your striker.
 
-**River Run** uses the first assigned player's input. Move left or right to steer and up or down to control speed.
+**River Run** uses the controller or mouse that selects **Launch boat**. The same player keeps control if the race is paused and resumed. Move left or right to steer and up or down to control speed.
 
 ![River Run gameplay showing the boat dodging rocks and passing under the timber bridge](experiments/river-run/gameplay.gif)
 
 **Core Defense** is a cooperative survival game for one to three assigned players. Each player uses their assigned mouse or MagPad to choose their own role before the round. Move the mouse or MagPad magnet to steer. The shield soldier bashes enemies and reflects shots from the front. The gunner fires in the direction they face every 0.45 seconds. The assassin dashes in the direction they face every 1.5 seconds, then stays where they land. During the dash, they are immune to damage, damage crossed enemies, and heal crossed teammates. Every fifth wave brings a boss. The standalone game page also supports the mouse and arrow keys.
+
+**Lantern Maze** is a first-person 3D tag game for one to three players. The ghost has 60 seconds to catch every runner by getting close and facing them. Solo play supplies a computer runner. Players share a split screen in multiplayer, and the ghost can be changed before starting. Move the MagPad magnet left or right to turn and forward or back to walk. Small sideways movements turn slowly, and returning to center stops the turn. With the mouse assigned, hold and drag or use the arrow keys or WASD. Step on mint plates to speed up and amber plates to slow down.
+
+**Mag Curling** is a 3D turn-based curling game for one to three players (solo play faces a computer opponent). On your turn, move your assigned MagPad magnet or mouse into the lower launch zone to grip the stone, then push forward across the hog line to launch with your push speed and angle. While the stone glides slowly down the ice, scrub left and right rapidly to sweep and extend distance, or sweep slightly to the left or right of center to curl its trajectory. A corner mini-map shows live house distances. Each match runs three ends (with sudden-death draw to the button on ties); the standalone page also supports mouse and keyboard (`Arrow`/`WASD` + `Space`).
 
 The Controller page shows the selected player's live coordinates. The motion smoothing switch and 50–200% sensitivity slider apply to MagPad input in menus and games. The browser remembers both settings. Sensitivity defaults to 100%, and adjusting it keeps the center and edges of the calibrated area reachable.
 

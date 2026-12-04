@@ -1,13 +1,15 @@
 import {advance, clamp, finish, newRun, reach} from './course.js';
 import {createScene} from './scene.js';
 import {MagPad} from './magpad.js';
-import {findHostLobby, installLobbyMenu} from '../../shared/host-pad.js';
+import {findHostLobby, installLobbyMenu, PAD_SELECT} from '../../shared/host-pad.js';
 
 const el = id => document.getElementById(id);
 const river = el('river');
+const launchButton = el('launch');
+const briefing = el('message').textContent;
 const lobby = await findHostLobby();
-let pad = lobby?.players[0] ?? new MagPad();
-let preferHostPad = true;
+let pad = lobby ? null : new MagPad();
+let driver = null;
 const keys = new Set();
 let run = newRun(), phase = 'ready', keyboardX = 0, usingPad = false, working = false;
 let mouse = null;
@@ -21,6 +23,10 @@ function timeLabel(seconds) {
   return Math.floor(tenths / 600) + ':' + String(Math.floor(tenths / 10) % 60).padStart(2, '0') + '.' + tenths % 10;
 }
 const trackable = () => !usingPad || pad.tracking(performance.now());
+function syncLaunch() {
+  // A missing driver can block resuming their race but cannot block the next player from starting one.
+  launchButton.disabled = (!lobby || phase === 'paused') && !trackable();
+}
 function status(message) {
   if (el('status').textContent !== message) el('status').textContent = message;
 }
@@ -31,7 +37,10 @@ function panel(next, title, message, action) {
   el('panel').hidden = false;
   el('title').textContent = title;
   el('message').textContent = message;
-  el('launch').firstChild.textContent = action + ' ';
+  launchButton.firstChild.textContent = action + ' ';
+  if (next === 'paused' && driver) launchButton.dataset.padPlayer = driver;
+  else delete launchButton.dataset.padPlayer;
+  el('restart').hidden = !lobby || next !== 'paused';
   el('pause').hidden = true;
 }
 
@@ -40,16 +49,29 @@ function pause(message = 'Resume when you’re ready to head downstream.') {
   if (phase === 'running') panel('paused','Run paused',message,'Resume');
 }
 
-function launch() {
-  if (!trackable() || phase === 'running') return;
-  if (phase !== 'paused') run = newRun();
+function launch(player = null) {
+  if (phase === 'running' || phase === 'error') return;
+  if (phase === 'paused') {
+    if ((player && player !== driver) || !trackable()) return;
+  } else {
+    if (lobby) {
+      const selected = player && lobby.players.find(candidate => candidate.player === player);
+      if (player && (!selected?.port || !selected.tracking(performance.now()))) return;
+      pad = selected || null;
+      driver = pad?.player ?? lobby.mouse?.player ?? null;
+      inputMode(Boolean(pad));
+      status(pad?.status ?? 'Mouse and keyboard ready.');
+    }
+    if (!trackable()) return;
+    run = newRun();
+  }
   keyboardX = run.lateral;
   mouse = null;
   Object.assign(previous,run); accumulator = 0; last = performance.now();
   keys.clear();
   phase = 'running'; nextHud = 0;
   river.setAttribute('data-playing', '');
-  el('launch').blur();
+  launchButton.blur();
   el('panel').hidden = true;
   el('pause').hidden = false;
 }
@@ -69,35 +91,25 @@ function end(result) {
 function inputMode(board) {
   usingPad = board;
   keys.clear(); keyboardX = run.lateral; mouse = null;
-  el('connect').textContent = lobby ? (board ? 'Use mouse' : 'Use MagPad') : (board ? 'Disconnect' : 'Connect MagPad');
+  el('connect').hidden = Boolean(lobby);
+  el('connect').textContent = board ? 'Disconnect' : 'Connect MagPad';
   el('baseline').hidden = Boolean(lobby) || !board;
   el('baseline').disabled = board && pad.seenToken === null;
-  el('launch').disabled = !trackable();
-  el('source').lastChild.textContent = board ? (pad.transport === 'ble' ? ' MagPad BLE' : ' MagPad USB') : ' Mouse / keyboard';
+  syncLaunch();
+  const input = board ? (pad.transport === 'ble' ? 'MagPad BLE' : 'MagPad USB') : 'Mouse / keyboard';
+  el('source').lastChild.textContent = driver ? ` ${driver} · ${input}` : ' ' + input;
   el('mode').textContent = board ? 'Magnet controls' : 'Mouse / keyboard';
   if (board) el('instructions').textContent = 'Slide left / right to steer · Push forward for speed';
   else el('instructions').textContent = 'Move the pointer or use the arrow keys.';
 }
 
-function syncHostInput() {
-  const nextPad = lobby.players.find(player => player.transport) ?? lobby.players[0];
-  const changedPlayer = nextPad !== pad;
-  pad = nextPad;
-  el('connect').disabled = !pad.port;
-  const active = preferHostPad && Boolean(pad.port);
-  if (active === usingPad && (!active || !changedPlayer)) return;
-  pause(active ? 'MagPad connected. Press Resume to play.' : 'Resume with the mouse or reconnect the board.');
-  inputMode(active);
-  if (!active) status('Mouse and keyboard ready.');
+function readyMessage() {
+  const selection = lobby ? ' Use your controller or the mouse to select Launch boat.' : '';
+  return briefing + selection + (best > 0 ? ' Best ' + timeLabel(best) + '.' : '');
 }
 
 el('connect').onclick = async () => {
-  if (lobby) {
-    preferHostPad = !usingPad;
-    syncHostInput();
-    return;
-  }
-  if (working) return;
+  if (lobby || working) return;
   pause();
   working = true; el('connect').disabled = true;
   try {
@@ -117,17 +129,27 @@ el('baseline').onclick = async () => {
   pause('Background measurement paused the run. Return the magnet to the pad to resume.');
   try { await pad.measure(); } catch (error) { pad.status = 'Background command failed. ' + error.message; }
 };
-el('launch').onclick = launch;
+launchButton.onclick = () => launch();
+launchButton.addEventListener(PAD_SELECT, event => launch(event.detail));
 el('pause').onclick = () => pause();
+el('restart').onclick = () => {
+  if (!lobby || phase !== 'paused') return;
+  pad = null;
+  driver = null;
+  run = newRun();
+  Object.assign(previous, run);
+  inputMode(false);
+  panel('ready', 'Alder Narrows', readyMessage(), 'Launch boat');
+  status('Ready to launch.');
+};
 inputMode(false);
 if (lobby) {
-  syncHostInput();
   installLobbyMenu(lobby, () => phase !== 'running');
 } else if (!('serial' in navigator)) {
   el('connect').disabled = true;
   status('Mouse and keyboard ready. Open in desktop Chrome or Chromium for MagPad USB.');
 }
-if (best > 0) el('message').textContent += ' Best ' + timeLabel(best) + '.';
+el('message').textContent = readyMessage();
 
 const arrows = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
 window.addEventListener('keydown', event => {
@@ -159,18 +181,18 @@ catch (error) {
 let last = performance.now();
 function frame(now) {
   const dt = Math.max(0,(now-last)/1000); last = now;
-  if (lobby) syncHostInput();
-  else if (usingPad && !pad.port && !working) {
+  if (!lobby && usingPad && !pad.port && !working) {
     pause('The board disconnected. Reconnect it or resume using the arrow keys.');
     inputMode(false); status('MagPad disconnected. Mouse and keyboard ready.');
   }
   if (usingPad) {
     el('baseline').disabled = pad.seenToken === null || working;
-    if (!trackable()) pause('Tracking paused. Check the controller status below, then resume.');
+    if (!trackable()) pause(driver ? `${driver} lost tracking. Resume after reconnecting, or select New run.` :
+      'Tracking paused. Check the controller status below, then resume.');
     const stale = pad.state === 3 && !pad.tracking(now);
     status(!lobby && stale ? 'Waiting for fresh positions from the board.' : pad.status);
   }
-  el('launch').disabled = !trackable();
+  syncLaunch();
   if (phase === 'running') {
     // Use small physics steps even if a render frame misses its deadline.
     accumulator += Math.min(dt,.25);

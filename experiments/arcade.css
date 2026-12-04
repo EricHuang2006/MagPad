@@ -162,6 +162,34 @@ h1 {
   --cover-footer: #1d313f;
 }
 
+.lantern-maze {
+  --cover-accent: #ffce91;
+  --cover-footer: #293933;
+}
+
+.mag-curling {
+  --cover-accent: #8ce6f5;
+  --cover-footer: #1c343d;
+}
+
+.game:has(> .game-status) {
+  position: relative;
+}
+
+.game:has(> .game-status) > img { filter: brightness(.4); }
+
+.game-status {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  background: var(--cover-accent);
+  color: #25251d;
+  font-size: .8rem;
+  font-weight: 800;
+}
+
 .game img {
   grid-column: 1 / -1;
   display: block;
