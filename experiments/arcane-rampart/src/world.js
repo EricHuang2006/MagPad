@@ -67,6 +67,8 @@ export function createRun(seed = Date.now()) {
     spells: [], taken: {},
     monsters: [], shots: [], zones: [], events: [],
     nextId: 1, spawnTimer: 0.3,
+    // Set by meta mode: {field, tough, gate, quick}. See practise() and the checks on run.lab.
+    lab: null,
   };
 }
 
@@ -121,7 +123,40 @@ function pickKind(run) {
   return 'ghoul';
 }
 
+// Meta mode's practice field: a standing formation of monsters to try spells on. Each one that
+// falls is replaced a moment later, and each walks back to its place after being thrown.
+const PRACTICE = [
+  ['orc', 0, 58], ['ghoul', -0.2, 50], ['ghoul', 0.22, 52], ['warg', -0.45, 60], ['warg', 0.48, 62],
+  ['ghoul', -0.12, 68], ['ghoul', 0.14, 70], ['gargoyle', -0.6, 74], ['gargoyle', 0.62, 76], ['orc', -0.3, 82],
+  ['orc', 0.32, 84], ['ghoul', 0, 40], ['ghoul', -0.5, 44], ['ghoul', 0.5, 46], ['warg', 0, 92],
+];
+
+function practise(run, dt) {
+  const lab = run.lab;
+  run.wave = Math.max(1, run.wave);
+  lab.slots ??= PRACTICE.map(() => ({id: 0, wait: 0}));
+  PRACTICE.forEach(([kind, lane, d], index) => {
+    const slot = lab.slots[index];
+    const monster = slot.id ? run.monsters.find(other => other.id === slot.id && !other.dead) : null;
+    if (!monster) {
+      if ((slot.wait -= dt) > 0) return;
+      spawn(run, kind, lane, d);
+      const fresh = run.monsters.at(-1);
+      Object.assign(fresh, {dummy: true, speed: 0, stop: 0, home: d});
+      slot.id = fresh.id;
+      slot.wait = 1.4;
+      return;
+    }
+    if (lab.tough) monster.hp = Math.min(monster.maxHp, monster.hp + monster.maxHp * dt);
+    if (monster.knock <= 0 && monster.stun <= 0) monster.d += (monster.home - monster.d) * Math.min(1, dt * 1.2);
+  });
+}
+
 function direct(run, dt) {
+  if (run.lab?.field) {
+    practise(run, dt);
+    return;
+  }
   const wave = 1 + Math.floor(run.time / FIELD.waveTime);
   if (wave !== run.wave) {
     run.wave = wave;
@@ -148,6 +183,8 @@ function direct(run, dt) {
 }
 
 function gainXp(run, amount) {
+  // Nothing is earned on the practice field, so no card choice interrupts it.
+  if (run.lab?.field) return;
   run.xp += amount * run.stats.xp;
   while (run.xp >= run.xpNeed) {
     run.xp -= run.xpNeed;
@@ -165,6 +202,7 @@ function hurt(run, monster, amount, tag) {
   if (crit) amount *= run.stats.critMult;
   if (monster.vulnerable) amount *= 1.6;
   if (monster.state === 'inhale') monster.stagger += amount;
+  if (run.lab?.tough && monster.dummy) amount = Math.min(amount, monster.hp - 0.5);
   monster.hp -= amount;
   run.events.push({type: 'hit', id: monster.id, x: monster.x, d: monster.d, amount, crit, tag, overTime});
   if (monster.hp > 0) return;
@@ -360,7 +398,7 @@ function castSpells(run, dt) {
     if (!targets.length) return;
     const stats = spellStats(run, spell);
     if (CASTERS[spell.id](run, stats, targets)) {
-      spell.timer = spell.cooldown = stats.cooldown;
+      spell.timer = spell.cooldown = run.lab?.quick ? Math.min(stats.cooldown, 2.5) : stats.cooldown;
       run.events.push({type: 'spell', id: spell.id, tier: stats.tier});
     }
   }
@@ -387,6 +425,7 @@ function flyShots(run, dt) {
 }
 
 function strikeGate(run, monster, amount) {
+  if (run.lab?.gate) return;
   run.gate.hp = Math.max(0, run.gate.hp - amount);
   run.events.push({type: 'gate', id: monster.id, x: monster.x, d: monster.d, amount});
 }

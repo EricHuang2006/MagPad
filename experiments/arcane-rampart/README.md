@@ -65,6 +65,19 @@ Every fifth wave brings a boss with its own health bar across the top of the scr
 
 **The Siege Giant** arrives on wave 10, and on every tenth wave after that. It simply walks to the gate and starts breaking it, and it has a great deal of health.
 
+## Meta mode
+
+Meta mode is for looking at the magic itself. It lets you set any spell to any rank and watch it cast, without playing up to it. Press `M` at any time, or add `?meta` to the address, and a panel opens on the left of the view. It is worked with the mouse and needs no controller.
+
+- **Spells.** Each spell has a row of ranks from `–` (not known) to `5`. Click a rank to set the spell to it; it casts at once. The gold-edged ranks, 3 and 5, are where a spell takes a new form. `Cast` casts it again, and the `All spells` row sets all six together.
+- **Practice field.** A standing formation of fifteen monsters takes the place of the waves. Each one that falls is replaced a moment later, and nothing is earned, so no card choice interrupts. Untick it to try your spells on the real horde.
+- **Targets cannot die**, **Unbreakable gate** and **Quick recast** (every spell comes round within 2.5 s) keep the show going.
+- **Upgrade moment.** When ticked, changing a rank also plays the banner, seal and pillar of taking that card.
+- **Speed** runs the whole battle, effects included, at full, half or quarter speed.
+- **Field** summons the dragon or the giant, or clears the field.
+
+`Hide` or `M` folds the panel down to a chip and leaves meta mode on. `Leave meta mode` turns it off and returns to the menu. A run in meta mode sets no record.
+
 ## Changing the game
 
 | File | What it holds |

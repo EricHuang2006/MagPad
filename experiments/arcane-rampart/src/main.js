@@ -1,8 +1,9 @@
 import {findHostLobby, installLobbyMenu} from '../../shared/host-pad.js';
-import {BASIC, MAX_RANK, SPELLS, iconMarkup, spellName, wizardTitle} from './grimoire.js';
+import {BASIC, MAX_RANK, SPELLS, formOf, iconMarkup, spellName, wizardTitle} from './grimoire.js';
 import {FIELD, KINDS, STAGGER_SHARE, aimFromPad, basicInterval, choose, clampAim, createRun, rollChoices, spawn, step} from './world.js';
 import {createView} from './view.js';
 import {createSound} from './sound.js';
+import {createMeta} from './meta.js';
 
 const el = id => document.getElementById(id);
 const stage = el('stage');
@@ -74,6 +75,16 @@ let hush = 0;
 const HERALD_SECONDS = [1.6, 1.9, 2.7, 3.2, 3.6];
 const HUSH_SECONDS = [0, 0, 0.9, 1.5, 1.9];
 
+// Meta mode: any spell at any rank on a practice field, for looking at the magic itself. It is
+// opened with the M key or by adding ?meta to the address. `lab` is what the simulation reads.
+const meta = {active: false, open: false, field: true, tough: false, gate: true, quick: true, moment: false, speed: 1};
+const labOf = () => meta.active ? {field: meta.field, tough: meta.tough, gate: meta.gate, quick: meta.quick} : null;
+
+function newRun() {
+  run = createRun();
+  run.lab = labOf();
+}
+
 function syncMenu() {
   const playing = mode === 'playing';
   stage.toggleAttribute('data-playing', playing);
@@ -137,6 +148,7 @@ function updateHud(now) {
   el('xp-fill').style.width = Math.min(100, 100 * run.xp / run.xpNeed) + '%';
 
   syncSpellbar();
+  metaPanel.sync(run);
   for (const {slot, entry} of slots) {
     const cooling = entry.basic ? Math.max(0, run.basic.timer) / basicInterval(run) :
       entry.spell.timer / Math.max(0.01, entry.spell.cooldown);
@@ -195,7 +207,8 @@ function pause(reason = 'The monsters wait while you rest.') {
 function endRun() {
   mode = 'finished';
   keys.clear();
-  if (!best || run.time > best.time) {
+  // A run in meta mode is not a defence of the gate, so it sets no record.
+  if (!run.lab && (!best || run.time > best.time)) {
     best = {time: run.time, level: run.level, wave: run.wave};
     try {
       localStorage.setItem(BEST_KEY, JSON.stringify(best));
@@ -204,7 +217,7 @@ function endRun() {
     }
   }
   const rows = [['Held for', formatTime(run.time)], ['Wave', String(run.wave)], ['Level', String(run.level)],
-    ['Slain', String(run.kills)], ['Score', run.score.toLocaleString('en')], ['Best', formatTime(best.time)]];
+    ['Slain', String(run.kills)], ['Score', run.score.toLocaleString('en')], ['Best', best ? formatTime(best.time) : '—']];
   el('results').replaceChildren(...rows.map(([label, value]) => {
     const group = document.createElement('div');
     const term = document.createElement('dt');
@@ -220,11 +233,13 @@ function endRun() {
 
 function enterRun(reset) {
   const now = performance.now();
-  const player = reset ? assignedPlayer() : controller;
+  let player = reset ? assignedPlayer() : controller;
+  // Meta mode is worked with the mouse, so it never waits for a controller.
+  if (meta.active && untracked(player, now)) player = localMouse;
   if (!view || untracked(player, now)) return false;
+  controller = player;
   if (reset) {
-    controller = player;
-    run = createRun();
+    newRun();
     mouseAim = {x: 0, d: 48};
     announcement = null;
     herald = null;
@@ -345,14 +360,109 @@ el('play').onclick = () => {
   if (mode === 'ready' || mode === 'finished') enterRun(true);
   else if (mode === 'paused') enterRun(false);
 };
-el('restart').onclick = () => {
-  if (enterRun(true)) return;
+function toMenu() {
   mode = 'ready';
-  run = createRun();
+  newRun();
+  announcement = null;
+  herald = null;
+  el('herald').hidden = true;
+  hush = 0;
+  slotKey = '';
   view?.reset();
   syncMenu();
   updateHud(performance.now());
+}
+el('restart').onclick = () => {
+  if (!enterRun(true)) toMenu();
 };
+
+// Every meta action needs a battle under way: it starts one from the menu and resumes a paused one.
+function metaReady() {
+  if (!meta.active || !view) return false;
+  if (mode === 'ready' || mode === 'finished') return enterRun(true);
+  if (mode === 'paused') return enterRun(false);
+  return mode === 'playing';
+}
+
+function metaRank(id, rank) {
+  const index = run.spells.findIndex(spell => spell.id === id);
+  const known = run.spells[index];
+  const before = known?.rank ?? 0;
+  if (rank === before) {
+    if (known) known.timer = 0;
+    return;
+  }
+  slotKey = '';
+  if (!rank) {
+    run.spells.splice(index, 1);
+    return;
+  }
+  const spell = known ?? {id, rank, timer: 0, cooldown: 1};
+  if (!known) run.spells.push(spell);
+  spell.rank = rank;
+  spell.timer = 0;
+  if (!meta.moment) return;
+  // The same proclamation as taking the card: a new spell, a new form, or a plain rank.
+  const grade = !known ? 2 : formOf(rank) > formOf(before) ? 2 + formOf(rank) : 1;
+  run.events.push({type: 'chosen', kind: known ? 'rank' : 'learn', spell: id, evolve: grade > 2, tier: formOf(rank), grade});
+  risen = id;
+  proclaim({icon: SPELLS[id].icon, color: SPELLS[id].color, title: spellName(id, rank),
+    label: !known ? 'New spell' : grade > 2 ? 'New form · Rank ' + rank : 'Rank ' + rank,
+    lines: [SPELLS[id].perks?.[rank] ?? (known ? '' : SPELLS[id].learn)]}, grade);
+  hush = HUSH_SECONDS[grade];
+  spell.timer = 0.3;
+}
+
+function toggleMeta() {
+  if (meta.active) {
+    meta.open = !meta.open;
+  } else {
+    meta.active = meta.open = true;
+    // A battle already under way becomes the practice field; otherwise one begins.
+    if (mode === 'playing' || mode === 'paused' || mode === 'levelup') {
+      run.lab = labOf();
+      run.pending = 0;
+      run.monsters = [];
+      if (mode === 'levelup') {
+        stopDwell();
+        mode = 'playing';
+        syncMenu();
+      }
+    }
+    metaReady();
+  }
+  updateHud(performance.now());
+}
+
+const metaPanel = createMeta(el('meta'), meta, {
+  toggle: toggleMeta,
+  rank: (id, rank) => { if (metaReady()) metaRank(id, rank); },
+  all: rank => { if (metaReady()) for (const id of Object.keys(SPELLS)) metaRank(id, rank); },
+  cast: id => {
+    const spell = metaReady() && run.spells.find(known => known.id === id);
+    if (spell) spell.timer = 0;
+  },
+  option: (key, value) => {
+    meta[key] = value;
+    if (!metaReady()) return;
+    // Swapping between the practice field and the real horde starts from an empty field.
+    // Any other option keeps the practice monsters that are already standing.
+    if (key === 'field') run.monsters = [];
+    run.lab = {...labOf(), slots: key === 'field' ? undefined : run.lab?.slots};
+  },
+  speed: value => { meta.speed = value; },
+  summon: kind => {
+    if (!metaReady()) return;
+    spawn(run, kind, 0);
+    run.events.push({type: 'boss', wave: run.wave, name: KINDS[kind].name});
+  },
+  clear: () => { if (metaReady()) run.monsters = []; },
+  leave: () => {
+    meta.active = meta.open = false;
+    meta.speed = 1;
+    toMenu();
+  },
+});
 el('pause').onclick = () => pause();
 el('sound').onclick = event => {
   const enabled = sound.toggle();
@@ -367,6 +477,8 @@ stage.addEventListener('pointermove', event => {
   // Cards ignore the pointer until it moves, so one cannot be chosen by a pointer that was already there.
   if (mode === 'levelup' && event.pointerType === 'mouse' && performance.now() - shownAt > 350) mouseArmed = true;
   if (mode !== 'playing' || controller?.transport !== 'mouse' || !view) return;
+  // The aim stays where it was while the pointer works the meta panel.
+  if (event.target.closest?.('#meta')) return;
   keys.clear();
   mouseAim = view.aimAt(event.clientX, event.clientY);
 });
@@ -374,6 +486,10 @@ window.addEventListener('keydown', event => {
   if (event.code === 'Escape') {
     if (mode === 'playing') pause();
     else if (mode === 'paused') enterRun(false);
+    return;
+  }
+  if (event.code === 'KeyM' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && view) {
+    toggleMeta();
     return;
   }
   if (mode === 'levelup' && /^(Digit|Numpad)[123]$/.test(event.code)) {
@@ -422,13 +538,15 @@ function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
   last = now;
   const pace = mode === 'playing' && hush > 0 ? 1 - 0.86 * Math.min(1, hush / 0.45) : 1;
+  // Meta mode can slow the whole battle, effects and all, to look at a spell closely.
+  const speed = meta.active ? meta.speed : 1;
   if (mode === 'playing') {
     if (untracked(controller, now)) {
       pause('Tracking was lost. Put the magnet back on the pad or reconnect it, then return.');
     } else {
       const aim = sampleAim(now, dt);
       // The battle slows to a crawl while a great boon is proclaimed, then gathers speed again.
-      accumulator += dt * pace;
+      accumulator += dt * pace * speed;
       hush = Math.max(0, hush - dt);
       // Stop stepping the moment a level is gained so the choice opens on that exact frame.
       while (accumulator >= FIELD.step && !run.finished && !run.pending) {
@@ -445,7 +563,7 @@ function frame(now) {
     if (run.finished) endRun();
     else if (run.pending) openLevelUp();
   }
-  view.render(run, mode === 'paused' ? 0 : dt, mode === 'playing', pace);
+  view.render(run, mode === 'paused' ? 0 : dt * speed, mode === 'playing', pace);
   if (now >= nextHud) {
     updateHud(now);
     nextHud = now + 33;
@@ -489,6 +607,7 @@ createView(el('view'), el('labels'), {
   last = performance.now();
   syncMenu();
   requestAnimationFrame(frame);
+  if (new URLSearchParams(location.search).has('meta')) toggleMeta();
 }, error => {
   console.error(error);
   loading = null;
