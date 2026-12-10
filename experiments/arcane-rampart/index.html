@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100d0c">
+  <title>Arcane Rampart · MagPad Arcade</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../shared/host-pad.css">
+  <link rel="stylesheet" href="rampart.css">
+  <!-- The three.js add-ons import the library by its package name. -->
+  <script type="importmap">{"imports": {"three": "../river-run/vendor/three/three.module.min.js"}}</script>
+</head>
+<body>
+<main>
+  <header class="top-bar">
+    <a class="back button" href="../" data-pad-menu><span aria-hidden="true">←</span> Arcade</a>
+    <h1>Arcane <span>Rampart</span></h1>
+    <div class="actions">
+      <button id="sound" type="button" aria-pressed="true">Sound</button>
+      <button id="pause" type="button" disabled>Pause</button>
+    </div>
+  </header>
+
+  <section id="stage" class="stage" aria-label="The view from the castle wall">
+    <canvas id="view" aria-label="First-person view over the castle gate. Monsters approach from the horizon."></canvas>
+    <div id="labels" class="labels" aria-hidden="true"></div>
+    <div id="vignette" class="vignette" aria-hidden="true"></div>
+
+    <div id="hud" class="hud">
+      <div class="gate" id="gate">
+        <div><span>Castle gate</span><strong id="gate-value">120 / 120</strong></div>
+        <meter id="gate-meter" min="0" max="120" value="120" aria-label="Castle gate health"></meter>
+      </div>
+      <dl class="readings">
+        <div><dt>Wave</dt><dd id="wave">—</dd></div>
+        <div><dt>Time</dt><dd id="time">00:00</dd></div>
+        <div><dt>Slain</dt><dd id="kills">0</dd></div>
+      </dl>
+      <div class="calls">
+        <div class="boss" id="boss" hidden>
+          <div><strong id="boss-name"></strong><span id="boss-call"></span></div>
+          <div class="boss-track"><span id="boss-fill"></span></div>
+          <div class="boss-stagger"><span id="boss-stagger"></span></div>
+        </div>
+        <div class="announcement" id="announcement" role="status" hidden></div>
+      </div>
+      <ol id="spellbar" class="spellbar" aria-label="Spells"></ol>
+      <div class="xp">
+        <strong id="level">Level 1 · Apprentice</strong>
+        <div class="xp-track"><span id="xp-fill"></span></div>
+        <span id="xp-value">0 / 5</span>
+      </div>
+    </div>
+
+    <div id="herald" class="herald" role="status" hidden>
+      <span class="herald-icon" id="herald-icon" aria-hidden="true"></span>
+      <span class="herald-label" id="herald-label"></span>
+      <strong class="herald-title" id="herald-title"></strong>
+      <span class="herald-line" id="herald-line"></span>
+    </div>
+
+    <section id="levelup" class="levelup" aria-labelledby="levelup-title" hidden>
+      <p class="eyebrow" id="levelup-level">Level 2</p>
+      <h2 id="levelup-title">Choose your boon</h2>
+      <p class="levelup-hint" id="levelup-hint">Hold the pointer over a card to choose it.</p>
+      <div id="choices" class="choices"></div>
+    </section>
+
+    <div id="overlay" class="overlay">
+      <section class="panel" aria-labelledby="menu-title">
+        <p class="eyebrow">Wizard tower defence · 1 player</p>
+        <h2 id="menu-title">Hold the gate</h2>
+        <p id="menu-hint"></p>
+        <p id="input-status" class="input-status" role="status"></p>
+        <dl id="results" class="results" hidden></dl>
+        <div class="menu-actions">
+          <button class="primary" id="play" type="button" data-pad-menu>Take the wall <span aria-hidden="true">→</span></button>
+          <button id="restart" type="button" data-pad-menu hidden>Start over</button>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

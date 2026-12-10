@@ -162,6 +162,11 @@ h1 {
   --cover-footer: #1d313f;
 }
 
+.arcane-rampart {
+  --cover-accent: #f0b44c;
+  --cover-footer: #2b1715;
+}
+
 .lantern-maze {
   --cover-accent: #ffce91;
   --cover-footer: #293933;
