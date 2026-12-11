@@ -37,7 +37,10 @@ def measure(port, seconds):
             if not text.startswith("P,"):
                 continue
             try:
-                seq, tick, token, state, x, y, drops, usec = map(int, text[2:].split(","))
+                values = list(map(int, text[2:].split(",")))
+                if len(values) not in (8, 11):
+                    continue
+                seq, tick, token, state, x, y, drops, usec = values[:8]
             except ValueError:
                 continue  # Opening a streaming port can split a record.
             if first_drops is None:

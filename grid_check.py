@@ -84,8 +84,20 @@ def read_samples(port: int | Serial, count: int) -> list[tuple[int, int, int, in
             if discard_partial:
                 discard_partial = False
                 continue
-            if line.startswith(b"P,") and line.count(b",") == 8:
-                raise RuntimeError("The board is running MagPad Live firmware. Grid capture requires raw sensor firmware.")
+            if line.startswith(b"P,"):
+                parts = line.split(b",")
+                if len(parts) == 9:
+                    raise RuntimeError("The board is running legacy MagPad Live firmware without raw fields. Reflash unified Live or raw firmware.")
+                if len(parts) == 12:
+                    try:
+                        values = list(map(int, parts[1:]))
+                    except ValueError:
+                        diagnostic = line.decode(errors="replace").strip()
+                        continue
+                    rows.append((values[1], values[8], values[9], values[10]))
+                    if len(rows) == count:
+                        break
+                    continue
             try:
                 tick, x, y, z = map(int, line.split(b","))
             except ValueError:

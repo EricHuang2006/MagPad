@@ -61,7 +61,7 @@ Serve `experiments` with `python3 -m http.server 8765 --bind 127.0.0.1 --directo
 
 ## Record and install a new grid
 
-**1. Switch to the raw sensor firmware.** Close the GUI. The grid recorder needs timestamped Bx, By, and Bz readings. The live image sends estimated positions. Flashing replaces the running program on the board.
+**1. Use unified Live firmware (recommended) or flash the raw sensor firmware.** With the unified `live` / `live-ble` firmware already installed, you can record and validate 5×5 + 4×4 grids directly in `/controller/` or via `grid_check.py` without reflashing. If you still want the standalone `raw` image (`firmware/build/magnetometer_test.elf`), close the GUI and run:
 
 ```sh
 ./firmware/build.sh raw
