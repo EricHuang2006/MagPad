@@ -254,7 +254,7 @@ h1 span { color: #167a70; }
 .menu-actions .primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fffdf8;
+  color: #160b08;
 }
 .menu-actions .primary:is(:hover, [data-pad-hover]) {
   background: #d35d46;
