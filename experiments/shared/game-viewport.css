@@ -1,0 +1,24 @@
+@media (min-width: 761px) and (min-height: 480px) {
+  .game-viewport {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    block-size: min(100svh, var(--game-height, 100svh));
+  }
+
+  .game-viewport > :not(.game-frame) { flex: none; }
+  .game-frame { flex: 1 1 0; min-block-size: 0; }
+
+  /* Limit the stage by both the available height and its intended aspect ratio. */
+  .fit-playfield {
+    --frame-border: var(--playfield-border, 2px);
+    container-type: size;
+    display: grid;
+    place-items: center;
+    max-block-size: calc((100cqw - var(--frame-border)) / var(--playfield-ratio) + var(--frame-border));
+  }
+
+  .fit-playfield > .playfield {
+    inline-size: min(100%, calc((100cqh - var(--frame-border)) * var(--playfield-ratio) + var(--frame-border)));
+  }
+}

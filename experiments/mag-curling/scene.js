@@ -564,6 +564,8 @@ export function createScene(canvas) {
   const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 75);
   const camPos = new THREE.Vector3(0, 2.55, 2.9);
   const camLook = new THREE.Vector3(0, 0.05, -8.2);
+  const desiredPos = new THREE.Vector3();
+  const desiredLook = new THREE.Vector3();
   camera.position.copy(camPos);
   camera.lookAt(camLook);
 
@@ -714,9 +716,11 @@ export function createScene(canvas) {
       entry.root.position.set(stone.x, 0, -stone.z);
       entry.handleGroup.rotation.y = -(stone.spinAngle || 0);
       const isScoring = scoringSet.has(stone.uid);
-      entry.halo.visible = isScoring;
-      if (isScoring) {
-        entry.haloMat.opacity = 0.65 + 0.3 * Math.sin(time * 5);
+      const isSlidingStone = match.phase === 'sliding' && stone === match.activeStone;
+      entry.halo.visible = isSlidingStone || isScoring;
+      if (entry.halo.visible) {
+        entry.haloMat.color.set(isSlidingStone ? (PLAYERS[stone.owner] ?? PLAYERS.P1).glow : '#ffd86b');
+        entry.haloMat.opacity = isSlidingStone ? 0.64 : 0.65 + 0.3 * Math.sin(time * 5);
       }
     }
 
@@ -880,19 +884,21 @@ export function createScene(canvas) {
         broom.chevron.position.x = Math.sign(bias) * 0.3;
       }
 
-      // Smooth cinematic camera tracking looking along -Z (+X = screen right)
-      const desiredPos = new THREE.Vector3(0, 2.55, 2.9);
-      const desiredLook = new THREE.Vector3(0, 0.05, -8.2);
+      desiredPos.set(0, 2.55, 2.9);
+      desiredLook.set(0, 0.05, -8.2);
+      let desiredFov = 50;
 
       if ((match.phase === 'dock' || match.phase === 'aiming') && active) {
         desiredPos.set(active.x * 0.35, 2.55, 2.9);
         desiredLook.set(active.x * 0.25, 0.05, -8.2);
       } else if (match.phase === 'sliding' && active) {
-        const progress = clamp((active.z - SHEET.launch.hogLine) / (SHEET.house.z - SHEET.launch.hogLine), 0, 1);
-        const camZ = -Math.min(SHEET.house.z - 4.3, active.z - 4.15);
-        const camY = 2.5 + progress * 2.5;
-        desiredPos.set(active.x * 0.42, camY, camZ);
-        desiredLook.set(active.x * 0.3, 0.04, -Math.min(SHEET.house.z + 1.1, active.z + 5.2));
+        // Follow from behind the stone, then rise to reveal nearby stones at the house.
+        const focusX = clamp(active.x, -SHEET.halfWidth, SHEET.halfWidth);
+        const focusZ = clamp(active.z, SHEET.launch.hogLine, SHEET.backLine);
+        const approach = clamp((focusZ - (SHEET.house.z - 5)) / 5, 0, 1);
+        desiredPos.set(focusX * 0.84, 1.55 + approach * 1.35, -focusZ + 2.85 + approach * 0.7);
+        desiredLook.set(focusX * 0.94, 0.1, -focusZ - 0.9 - approach * 0.65);
+        desiredFov = 44 + approach * 3;
       } else if (match.phase === 'end-summary' || match.phase === 'finished') {
         desiredPos.set(0, 6.7, -9.8);
         desiredLook.set(0, 0, -14.15);
@@ -901,6 +907,10 @@ export function createScene(canvas) {
       const camLerp = dt > 0 ? 1 - Math.exp(-4.5 * dt) : 1;
       camPos.lerp(desiredPos, camLerp);
       camLook.lerp(desiredLook, camLerp);
+      if (Math.abs(desiredFov - camera.fov) > 0.04) {
+        camera.fov += (desiredFov - camera.fov) * camLerp;
+        camera.updateProjectionMatrix();
+      }
 
       camera.position.copy(camPos);
       if (shake > 0.003) {

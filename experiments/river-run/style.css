@@ -27,6 +27,10 @@ small,#eyebrow{display:block;font:700 10px/1.3 "IBM Plex Mono",monospace;text-tr
 .progress{position:absolute;bottom:0;width:100%;height:4px;background:#16373055}.progress span{display:block;width:0;height:100%;background:#f89a53}
 footer{justify-content:space-between;align-items:flex-start;gap:20px;padding:16px 2px;font-size:13px}footer>div{gap:16px;flex-wrap:wrap}footer strong{font-size:14px}#status{margin:0;text-align:right;color:#466056}kbd{display:inline-block;font:13px monospace;border:1px solid #bdc8b8;border-bottom-width:2px;border-radius:4px;padding:1px 5px;margin-right:2px;background:#fffaf0}
 [hidden]{display:none!important}
+@media (min-width: 761px) and (min-height: 480px) {
+  #stage { max-height: 850px; }
+  #panel { max-height: calc(100% - 85px); overflow: auto; }
+}
 @media(max-width:650px){header{min-height:62px}.connection{gap:5px}.connection button{font-size:12px;padding:8px}#source{display:none}#stage{height:72svh;min-height:390px}.hud{left:9px;right:9px;top:9px}.hud>div{padding:6px 9px}footer,footer>div{flex-wrap:wrap;gap:7px}#status{text-align:left}}
 @media (max-width: 650px) { .page-links { flex-basis: 100%; } }
 #stage{background:linear-gradient(180deg,#8dbfc6 0%,#c6d7bd 25%,#ffe1a1 49%,#b3d8c0 70%)}

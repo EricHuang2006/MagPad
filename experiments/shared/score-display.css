@@ -1,0 +1,44 @@
+@font-face {
+  font-family: Doto;
+  src: url("fonts/doto-latin.woff2") format("woff2");
+  font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+.hud-brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  min-width: 0;
+}
+
+.hud-brand h1 {
+  font: 800 1rem/1.2 var(--mono);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+
+.score-label {
+  font: 700 .72rem/1.2 var(--mono);
+  letter-spacing: .085em;
+}
+
+.score-number {
+  font-family: Doto, var(--mono);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-menu-panel {
+  --corner-ink: color-mix(in srgb, var(--accent) 65%, transparent);
+  background-image:
+    linear-gradient(var(--corner-ink), var(--corner-ink)),
+    linear-gradient(var(--corner-ink), var(--corner-ink)),
+    linear-gradient(var(--corner-ink), var(--corner-ink)),
+    linear-gradient(var(--corner-ink), var(--corner-ink));
+  background-repeat: no-repeat;
+  background-size: 13px 1px, 1px 13px, 13px 1px, 1px 13px;
+  background-position: left 8px top 8px, left 8px top 8px, right 8px bottom 8px, right 8px bottom 8px;
+}

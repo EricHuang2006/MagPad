@@ -35,6 +35,7 @@ export const STONE = {
 
 export const PHYSICS = {
   step: 1 / 120,
+  slideTimeScale: 0.78,
   baseDecel: 0.78,
   sweepFrictionMin: 0.42,
   sweepCurlAccel: 0.95,
@@ -59,6 +60,15 @@ export const SWEEP = {
   steerSpan: 1.17,
 };
 
+export const CPU_DRAW = {
+  speedReserve: 0.31,
+  speedJitter: 0.12,
+  sweepTolerance: 0.12,
+  sweepRange: 1.45,
+  maxSweepPower: 0.8,
+  stopSweepingDistance: 0.5,
+};
+
 export const RULES = {
   ends: 3,
   stones1P: 3,
@@ -72,7 +82,7 @@ export const PLAYERS = {
   P1: {label: 'P1', color: '#1aa698', rim: '#0d5c54', glow: '#a6f1d8'},
   P2: {label: 'P2', color: '#e45d45', rim: '#7c2a1c', glow: '#ffaf92'},
   P3: {label: 'P3', color: '#7868df', rim: '#3c3185', glow: '#c4bcff'},
-  CPU: {label: '電腦', color: '#e45d45', rim: '#7c2a1c', glow: '#ffaf92'},
+  CPU: {label: '電腦', color: '#e0b342', rim: '#76510f', glow: '#ffe18a'},
 };
 
 export function clamp(value, min, max) {

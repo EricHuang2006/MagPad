@@ -18,14 +18,8 @@ export function createMinimap(canvas) {
     draw(match) {
       ctx.clearRect(0, 0, w, h);
 
-      // Ice sheet card
       ctx.fillStyle = '#e7f4f7';
-      ctx.beginPath();
-      ctx.roundRect(pad - 3, pad - 3, innerW + 6, innerH + 6, 8);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(24, 58, 54, 0.35)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+      ctx.fillRect(pad - 3, pad - 3, innerW + 6, innerH + 6);
 
       // House rings
       const hx = toX(SHEET.house.x);
@@ -95,20 +89,6 @@ export function createMinimap(canvas) {
         ctx.arc(sx, sy, sr, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-      }
-
-      // Live score pill
-      if (scoring.winner && scoring.points > 0) {
-        const meta = PLAYERS[scoring.winner] ?? PLAYERS.P1;
-        ctx.fillStyle = '#16332e';
-        ctx.beginPath();
-        ctx.roundRect(w * 0.5 - 30, 4, 60, 16, 8);
-        ctx.fill();
-        ctx.fillStyle = '#fff6df';
-        ctx.font = '750 10px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`${meta.label} +${scoring.points}`, w * 0.5, 12);
       }
     },
   };

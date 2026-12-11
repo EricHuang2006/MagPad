@@ -75,6 +75,7 @@ let announcement = null;
 let accumulator = 0;
 let last = performance.now();
 let nextHud = 0;
+let scoreboardKey = '';
 
 let mouseSheetPos = null;
 let lastPadSweepPos = null;
@@ -150,19 +151,38 @@ function refreshRoster() {
 }
 
 function syncScoreboard() {
-  const owner = currentTurnOwner(match);
+  const owner = mode === 'playing' || mode === 'paused' ? currentTurnOwner(match) : null;
+  const remaining = remainingStonesByPlayer(match);
+  const total = match.suddenDeath ? 1 : match.stonesPerPlayer;
+  const key = JSON.stringify([owner, total, match.players.map(player => [player.id, player.score, remaining[player.id]])]);
+  if (key === scoreboardKey) return;
+  scoreboardKey = key;
+
   el('scoreboard').replaceChildren(...match.players.map(player => {
+    const active = player.id === owner;
     const pill = document.createElement('div');
     pill.className = 'score-pill';
     pill.dataset.player = player.id;
-    pill.dataset.active = String(player.id === owner && mode === 'playing');
+    pill.dataset.active = String(active);
+    pill.setAttribute('role', 'group');
+    pill.setAttribute('aria-label', active ? `目前輪到 ${player.label}` : player.label);
     const name = document.createElement('span');
-    name.className = 'pill-name';
-    name.textContent = player.label;
+    name.className = 'pill-name score-label';
+    name.textContent = player.id;
     const score = document.createElement('span');
-    score.className = 'pill-score';
-    score.textContent = String(player.score);
-    pill.append(name, score);
+    score.className = 'pill-score score-number';
+    score.textContent = String(player.score).padStart(2, '0');
+    const pips = document.createElement('div');
+    pips.className = 'stone-pips';
+    pips.setAttribute('role', 'img');
+    pips.setAttribute('aria-label', `剩餘 ${remaining[player.id]} 顆冰壺，共 ${total} 顆`);
+    for (let i = 0; i < total; i++) {
+      const pip = document.createElement('span');
+      pip.className = 'stone-pip';
+      pip.classList.toggle('spent', i >= remaining[player.id]);
+      pips.append(pip);
+    }
+    pill.append(name, score, pips);
     return pill;
   }));
 }
@@ -192,7 +212,8 @@ function updatePhaseHint(ownerId) {
     return;
   }
   if (ownerId === 'CPU') {
-    setText(el('phase-hint'), '電腦正在瞄準與推壺…');
+    const slidingHint = match.sweepPower > 0.15 ? '電腦刷冰中…' : '電腦冰壺滑行中…';
+    setText(el('phase-hint'), match.phase === 'sliding' ? slidingHint : '電腦正在瞄準與推壺…');
     return;
   }
   if (match.phase === 'dock') {
@@ -207,30 +228,17 @@ function updatePhaseHint(ownerId) {
 function updateHud(now) {
   refreshRoster();
 
-  const endText = match.suddenDeath ? '延長賽 · 一球定勝負' : `第 ${match.end} / ${match.totalEnds} 局`;
+  const endText = match.suddenDeath ? 'OT' :
+    `${String(match.end).padStart(2, '0')} / ${String(match.totalEnds).padStart(2, '0')}`;
   setText(el('end-label'), endText);
 
   const ownerId = currentTurnOwner(match) ?? match.players[0].id;
-  const ownerMeta = PLAYERS[ownerId] ?? PLAYERS.P1;
-  const turnBadge = el('turn-badge');
-  turnBadge.dataset.player = ownerId;
-  setText(el('turn-owner'), ownerMeta.label);
-
-  const remaining = remainingStonesByPlayer(match);
-  const totalForTurn = match.suddenDeath ? 1 : match.stonesPerPlayer;
-  const left = remaining[ownerId] ?? 0;
-  el('stone-pips').replaceChildren(...Array.from({length: totalForTurn}, (_, idx) => {
-    const pip = document.createElement('span');
-    pip.className = 'stone-pip' + (idx < totalForTurn - left ? ' spent' : '');
-    return pip;
-  }));
 
   const scoring = computeEndScoring(match.stones);
   if (scoring.winner && scoring.points > 0) {
-    const leadMeta = PLAYERS[scoring.winner] ?? PLAYERS.P1;
-    setText(el('house-status'), `${leadMeta.label} 暫時領先 +${scoring.points}`);
+    setText(el('house-status'), `${scoring.winner} +${scoring.points}`);
   } else {
-    setText(el('house-status'), '尚無冰壺進入大本營');
+    setText(el('house-status'), Object.keys(scoring.closestByOwner).length ? 'TIED' : 'OPEN');
   }
 
   syncScoreboard();
@@ -607,7 +615,7 @@ function frame(now) {
 
       const sampled = sampleActiveInput(now, dt);
       previewCursor = sampled.preview;
-      accumulator += dt;
+      accumulator += dt * (match.phase === 'sliding' ? PHYSICS.slideTimeScale : 1);
       while (accumulator >= PHYSICS.step && mode === 'playing') {
         stepMatch(match, sampled.input, PHYSICS.step);
         accumulator -= PHYSICS.step;

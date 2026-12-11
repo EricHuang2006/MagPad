@@ -68,5 +68,12 @@ footer{margin:14px 1px 0;gap:12px}h3{font-size:.95rem}footer p{color:#bed1cb;fon
 .save-settings { background: var(--mint); color: var(--ink); border-color: var(--mint); }
 .save-settings:hover:enabled { background: #b8f3d5; }
 [hidden]{display:none!important}
+@media (min-width: 761px) and (min-height: 480px) {
+  main { --game-height: 805px; --playfield-ratio: (1000 / 520); --playfield-border: 10px; }
+  .cabinet { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  .field { aspect-ratio: auto; }
+  .field canvas { height: auto; }
+  .card { max-height: calc(100% - 12px); overflow: auto; }
+}
 @media (max-width: 650px) { .page-links { flex-basis: 100%; margin-inline-start: 0; } }
 @media(max-width:650px){main{padding:12px 8px}.cabinet{padding:0 4px}.arcade{font-size:.63rem}.field{border-width:3px}.scoreboard{gap:15px}.team{gap:8px}.teamname{font-size:.85rem}.card p{font-size:.85rem;margin:5px auto 9px}.card{padding:11px 15px}.primary{font-size:.9rem;padding:6px 18px}footer{align-items:flex-start;flex-direction:column}.actions{flex-wrap:wrap}.deck{padding:0 5px}}

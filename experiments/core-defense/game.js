@@ -145,14 +145,15 @@ function updateHud(now) {
   el('integrity').toggleAttribute('data-low', critical);
   setText(el('core-value'), hp + ' / ' + CORE.health);
   el('core-meter').value = hp;
-  setText(el('wave'), run.wave ? String(run.wave).padStart(2, '0') : '—');
-  setText(el('enemies'), String(remainingEnemies(run)));
+  setText(el('wave'), String(run.wave).padStart(2, '0'));
+  setText(el('enemies'), String(remainingEnemies(run)).padStart(2, '0'));
   setText(el('time'), formatTime(run.time));
-  setText(el('score'), run.score.toLocaleString('zh-TW'));
+  setText(el('score'), String(run.score).padStart(4, '0'));
   roster.forEach((player, index) => {
     const card = cards.get(player.player);
     const guard = run.guards[index];
     card.meter.value = guard.hp;
+    card.element.toggleAttribute('data-low', guard.hp <= GUARD.health * GUARD.lowFraction);
     setText(card.input, ROLES[guard.role] + ' · ' + (inputNames[player.transport] ?? '已斷線'));
     setText(card.health, guard.hp > 0 ? String(guard.hp) + ' HP' : '重生 ' + Math.ceil(guard.respawn) + ' 秒');
   });
@@ -168,11 +169,15 @@ function updateHud(now) {
   const call = el('announcement');
   const event = announcement?.until > run.time ? announcement : null;
   const countdown = run.rest === null ? 0 : Math.ceil(run.rest);
-  const callText = event?.label || (countdown > 0 ?
-    (run.wave ? '下一波 ' : '防守開始 ') + countdown : critical ? '核心生命偏低' : '');
-  setText(call, callText);
+  const showCountdown = !event && countdown > 0;
+  const callText = event?.label ?? (showCountdown ?
+    (run.wave ? '下一波倒數' : '防守開始') : critical ? '核心生命偏低' : '');
   call.hidden = mode !== 'playing' || !callText;
-  call.toggleAttribute('data-alert', Boolean(event?.alert) || (critical && !countdown));
+  call.dataset.kind = event?.kind ?? (showCountdown ? 'countdown' : 'low');
+  setText(el('announcement-label'), callText);
+  const countEl = el('announcement-count');
+  countEl.hidden = !showCountdown;
+  if (showCountdown) setText(countEl, String(countdown).padStart(2, '0'));
 }
 
 function syncMenu() {
@@ -333,7 +338,7 @@ function announce(events) {
     clear: '波次完成 · 核心修復',
   };
   for (const {type} of events) {
-    if (names[type]) announcement = {label: names[type], alert: type === 'boss-wave', until: run.time + 1.8};
+    if (names[type]) announcement = {label: names[type], kind: type, until: run.time + 1.8};
   }
 }
 

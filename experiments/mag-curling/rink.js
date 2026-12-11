@@ -1,5 +1,6 @@
-import {PHYSICS, PLAYERS, RULES, SHEET, STONE, SWEEP, clamp} from './config.js';
+import {CPU_DRAW, PHYSICS, PLAYERS, RULES, SHEET, STONE, SWEEP, clamp} from './config.js';
 
+const releaseZ = SHEET.launch.hogLine + 0.04;
 let nextStoneUid = 1;
 
 export function createSweepTracker() {
@@ -234,7 +235,8 @@ export function currentTurnOwner(match) {
 export function remainingStonesByPlayer(match) {
   const counts = {};
   for (const player of match.players) counts[player.id] = 0;
-  for (let i = match.turnIndex; i < match.turnQueue.length; i++) {
+  const firstUnthrown = match.turnIndex + (match.phase === 'sliding' ? 1 : 0);
+  for (let i = firstUnthrown; i < match.turnQueue.length; i++) {
     const id = match.turnQueue[i];
     counts[id] = (counts[id] ?? 0) + 1;
   }
@@ -249,7 +251,7 @@ function releaseStone(match, stone, speed, angle) {
   const clampedSpeed = clamp(speed, PHYSICS.minSpeed, PHYSICS.maxSpeed);
   const clampedAngle = clamp(angle, -PHYSICS.maxAngle, PHYSICS.maxAngle);
   stone.x = clamp(stone.x, SHEET.launch.minX, SHEET.launch.maxX);
-  stone.z = SHEET.launch.hogLine + 0.04;
+  stone.z = releaseZ;
   stone.vx = Math.sin(clampedAngle) * clampedSpeed;
   stone.vz = Math.cos(clampedAngle) * clampedSpeed;
   stone.spin = Math.sin(clampedAngle) * 2.0 + (clampedAngle >= 0 ? 1.0 : -1.0);
@@ -287,12 +289,10 @@ function chooseCpuShot(match, cpuId) {
 
   let targetX = SHEET.house.x + (Math.random() - 0.5) * 0.34;
   let targetZ = SHEET.house.z + (Math.random() - 0.5) * 0.45;
-  let desiredSpeed = 4.18 + (Math.random() - 0.5) * 0.22;
 
   if (wantsTakeout) {
     targetX = threat.stone.x + (Math.random() - 0.5) * 0.12;
     targetZ = threat.stone.z;
-    desiredSpeed = 5.7 + Math.random() * 0.5;
   } else {
     const blocker = match.stones.find(
       s => s.active && s.z > SHEET.launch.hogLine + 0.8 && s.z < SHEET.house.z - 0.4 && Math.abs(s.x - SHEET.house.x) < 0.55
@@ -304,8 +304,12 @@ function chooseCpuShot(match, cpuId) {
 
   const startX = clamp(SHEET.launch.restX + (targetX - SHEET.house.x) * 0.42, SHEET.launch.minX + 0.35, SHEET.launch.maxX - 0.35);
   const dx = targetX - startX;
-  const dz = Math.max(2.0, targetZ - SHEET.launch.hogLine);
+  const dz = Math.max(2.0, targetZ - releaseZ);
   const angle = clamp(Math.atan2(dx, dz), -PHYSICS.maxAngle, PHYSICS.maxAngle);
+  const coastSpeed = Math.sqrt(2 * PHYSICS.baseDecel * Math.hypot(dx, dz));
+  // Leave room for sweeping on draw shots. Takeouts need speed at impact.
+  const desiredSpeed = wantsTakeout ? 5.7 + Math.random() * 0.5 :
+    coastSpeed - CPU_DRAW.speedReserve + (Math.random() - 0.5) * CPU_DRAW.speedJitter;
 
   return {
     startX,
@@ -600,11 +604,14 @@ export function stepMatch(match, input = {}, dt = PHYSICS.step) {
       const activeSpeed = Math.hypot(active.vx, active.vz);
       if (activeSpeed > STONE.stopSpeed) {
         if (ownerPlayer?.isCpu) {
-          const projectedDist = (activeSpeed * activeSpeed) / (2 * PHYSICS.baseDecel);
-          const distToTarget = (match.cpuPlan?.targetZ ?? SHEET.house.z) - active.z;
-          if (!match.cpuPlan?.wantsTakeout && distToTarget > 0.25 && projectedDist < distToTarget - 0.18) {
-            activeSweepPower = 0.85;
-            activeSteerBias = clamp(((match.cpuPlan?.targetX ?? SHEET.house.x) - active.x) / 0.9, -0.6, 0.6);
+          const plan = match.cpuPlan;
+          if (plan && !plan.wantsTakeout && active.vz > STONE.settleThreshold &&
+              plan.targetZ - active.z > CPU_DRAW.stopSweepingDistance) {
+            const stopFactor = activeSpeed / (2 * PHYSICS.baseDecel);
+            const shortfall = plan.targetZ - (active.z + active.vz * stopFactor);
+            const lineError = plan.targetX - (active.x + active.vx * stopFactor);
+            activeSweepPower = clamp((shortfall - CPU_DRAW.sweepTolerance) / CPU_DRAW.sweepRange, 0, CPU_DRAW.maxSweepPower);
+            activeSteerBias = clamp(lineError / 0.9, -0.55, 0.55);
           }
         } else {
           activeSweepPower = clamp(input?.sweepPower ?? 0, 0, 1);

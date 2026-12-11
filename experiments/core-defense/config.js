@@ -1,7 +1,7 @@
 export const FIELD = {width: 1080, height: 640, margin: 27, padRange: 30, step: 1 / 120};
 export const CORE = {x: FIELD.width / 2, y: FIELD.height / 2, radius: 37, health: 240, repair: 18, lowFraction: .25};
 export const GUARD = {
-  health: 100, radius: 15, speed: 495, positionResponse: 0.08, deadZone: 3.8, facingSpeed: 26,
+  health: 100, lowFraction: .25, radius: 15, speed: 495, positionResponse: 0.08, deadZone: 3.8, facingSpeed: 26,
   turnSpeed: 13, turnResponse: 0.055, shieldRadius: 37, shieldHalfAngle: Math.PI / 3,
   respawn: 4.5, protection: 0.9,
 };

@@ -6,9 +6,10 @@
   <title>Alder Narrows · MagPad Arcade</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="../shared/host-pad.css">
+  <link rel="stylesheet" href="../shared/game-viewport.css">
 </head>
 <body>
-<main>
+<main class="game-viewport">
   <header>
     <div class="brand"><span class="logo" aria-hidden="true">≈</span> MagPad <i>Arcade</i></div>
     <div class="connection"><span id="source"><b class="lamp"></b> Keyboard</span><button id="connect">Connect MagPad</button><button id="baseline" hidden>Measure background</button></div>
@@ -17,7 +18,7 @@
       <a href="../controller/" data-pad-menu>Controller</a>
     </nav>
   </header>
-  <section id="stage" aria-label="Alder Narrows river course">
+  <section id="stage" class="game-frame" aria-label="Alder Narrows river course">
     <canvas id="river" aria-label="Three-dimensional view from behind the boat"></canvas>
     <div class="hud">
       <div><small>Distance</small><strong id="distance">000</strong> <em>/ 600 m</em></div>
