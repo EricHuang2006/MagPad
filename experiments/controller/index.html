@@ -3,101 +3,232 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101f24">
-  <title>MagPad 控制器調整</title>
+  <meta name="theme-color" content="#141719">
+  <title>MagPad 控制器工作室</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="controller.css">
+  <link rel="stylesheet" href="controller.css?v=5">
   <link rel="stylesheet" href="../shared/host-pad.css">
 </head>
 <body>
-<main>
-  <header class="page-header">
-    <h1><span class="reticle" aria-hidden="true"></span> MagPad 控制器調整</h1>
-    <a href="../" data-pad-menu>返回遊戲大廳</a>
+<div class="workbench">
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="reticle" aria-hidden="true"></span>
+      <h1>MagPad 控制器</h1>
+    </div>
+
+    <div class="topbar-session">
+      <label class="player-picker" hidden>
+        <span>玩家</span>
+        <select id="player"></select>
+      </label>
+      <div id="status" class="status-pill" data-tone="idle" role="status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <strong id="state">未連線</strong>
+      </div>
+      <div class="topbar-actions">
+        <button id="connect" type="button" class="primary-btn">連接 MagPad</button>
+        <button id="measure" type="button" disabled>測量背景</button>
+      </div>
+    </div>
+
+    <nav class="topbar-nav" aria-label="頁面導覽">
+      <a href="../" data-pad-menu>返回遊戲大廳</a>
+    </nav>
   </header>
 
-  <div class="dashboard">
-    <section class="panel map" aria-labelledby="map-title">
-      <div class="panel-header">
-        <h2 id="map-title">磁鐵位置</h2>
-        <span class="grid-unit">每格 10 mm</span>
+  <main class="workspace">
+    <section class="stage" aria-labelledby="map-title">
+      <div class="stage-bar">
+        <div id="map-tabs" class="view-tabs" role="tablist" aria-label="檢視模式" hidden>
+          <button id="tab-live" type="button" role="tab" aria-selected="true">即時追蹤</button>
+          <button id="tab-cal" type="button" role="tab" aria-selected="false">5×5 校正</button>
+          <button id="tab-val" type="button" role="tab" aria-selected="false">4×4 驗證</button>
+        </div>
+        <h2 id="map-title" class="sr-only">磁鐵位置座標盤</h2>
+        <div class="stage-tools">
+          <div id="trail-options" class="trail-options">
+            <label class="trail-toggle"><span>顯示軌跡</span><input id="trail-enabled" type="checkbox" role="switch" autocomplete="off"></label>
+            <label class="trail-duration">保留<select id="trail-duration" autocomplete="off">
+              <option value="1">1 秒</option>
+              <option value="3">3 秒</option>
+              <option value="5" selected>5 秒</option>
+              <option value="10">10 秒</option>
+            </select></label>
+          </div>
+          <span id="grid-unit" class="grid-unit">±30 mm · 每格 10 mm</span>
+        </div>
       </div>
-      <div class="plot-shell" aria-hidden="true">
-        <div class="axis-y">
-          <span class="axis-name">Y ↑</span><span>+30</span><span>0</span><span>−30</span>
+
+      <div class="stage-canvas">
+        <div class="plot-shell">
+          <div class="axis-y" aria-hidden="true">
+            <span class="axis-name">Y ↑</span><span>+30</span><span>0</span><span>−30</span>
+          </div>
+          <div class="plot">
+            <svg class="plot-trail" viewBox="0 0 100 100" aria-hidden="true">
+              <path id="trail-path" vector-effect="non-scaling-stroke"></path>
+            </svg>
+            <svg id="plot-vector" class="plot-vector" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
+            <div id="plot-nodes" class="plot-nodes" role="grid" aria-label="校正與驗證網格點" tabindex="0" hidden></div>
+            <span id="marker" hidden></span>
+          </div>
+          <div class="axis-x" aria-hidden="true">
+            <span>−30</span><span>0</span><span>+30</span><span class="axis-name">X →</span>
+          </div>
         </div>
-        <div class="plot">
-          <span id="marker" hidden></span>
+        <section class="field-monitor" aria-labelledby="field-title">
+          <h2 id="field-title">原始磁場 <small>mG</small></h2>
+          <dl id="field-levels" class="field-levels">
+            <div class="field-channel">
+              <dt>X 軸</dt>
+              <dd><span class="field-track" aria-hidden="true"><span class="field-fill"></span></span><span class="field-value">—</span></dd>
+            </div>
+            <div class="field-channel">
+              <dt>Y 軸</dt>
+              <dd><span class="field-track" aria-hidden="true"><span class="field-fill"></span></span><span class="field-value">—</span></dd>
+            </div>
+            <div class="field-channel">
+              <dt>Z 軸</dt>
+              <dd><span class="field-track" aria-hidden="true"><span class="field-fill"></span></span><span class="field-value">—</span></dd>
+            </div>
+          </dl>
+          <p id="field-status" class="field-status" role="status">等待原始磁場資料</p>
+        </section>
+      </div>
+
+      <div class="stage-footer">
+        <p id="calibration-mode" class="stage-note"></p>
+        <div id="studio-validation-row" class="stage-val-row" hidden>
+          <span id="studio-validation" class="stage-val-text"></span>
+          <button id="studio-use-bg2" type="button" class="link-btn" hidden>改用第 2 輪背景修復</button>
         </div>
-        <div class="axis-x">
-          <span>−30</span><span>0</span><span>+30</span><span class="axis-name">X →</span>
-        </div>
+        <span id="stage-shortcut" class="stage-shortcut" hidden>方向鍵選點 · 空白鍵錄製</span>
       </div>
     </section>
 
-    <div class="readings">
-      <section class="panel readout" aria-labelledby="readout-title">
-        <h2 id="readout-title">即時座標</h2>
-        <dl>
-          <div><dt>X 軸</dt><dd><span id="x">—</span> <small>mm</small></dd></div>
-          <div><dt>Y 軸</dt><dd><span id="y">—</span> <small>mm</small></dd></div>
-        </dl>
-      </section>
-
-      <section id="calibration-panel" class="panel calibration-panel" aria-labelledby="calibration-title" hidden>
-        <h2 id="calibration-title">定位校正檔</h2>
-        <label id="calibration-player" for="calibration-profile">使用的校正檔</label>
-        <select id="calibration-profile"></select>
-        <label class="profile-orientation">
-          <input id="calibration-flipped" type="checkbox" aria-describedby="calibration-flipped-help">
-          <span>磁鐵翻面</span>
-        </label>
-        <small id="calibration-flipped-help">磁鐵用相反的一面朝向板子時啟用。</small>
-        <p id="calibration-mode" class="hint"></p>
-        <details>
-          <summary>匯入 5×5 校正 CSV</summary>
-          <form id="calibration-form">
-            <label for="calibration-name">名稱</label>
-            <input id="calibration-name" type="text" placeholder="例如 大磁鐵 A 高度" maxlength="50" required>
-            <label for="calibration-csv">校正 CSV</label>
-            <input id="calibration-csv" type="file" accept=".csv,text/csv" required>
-            <button id="calibration-submit" type="submit">儲存並套用</button>
-          </form>
-        </details>
-        <p id="calibration-message" class="hint" role="status" hidden></p>
-      </section>
-
-      <section class="panel controls" aria-labelledby="controls-title">
-        <h2 id="controls-title">手把連線</h2>
-        <label class="player-picker" hidden>
-          玩家
-          <select id="player"></select>
-        </label>
-        <div id="status" class="status" data-tone="idle" role="status">
-          <strong id="state">未連線</strong>
-          <p id="detail">連接 MagPad 後，選擇 ST-LINK 序列埠。</p>
-        </div>
-        <div class="actions">
-          <button id="connect" type="button">連接 MagPad</button>
-          <button id="measure" type="button" disabled>測量背景</button>
-        </div>
-        <p id="controller-usage" class="hint">測量背景前請先移開磁鐵。切換到遊戲前請先中斷 USB 連線。</p>
-        <label class="motion-option">
-          <span><strong id="motion-label">動作平滑</strong><small id="motion-help">減少選單游標和遊戲內的小幅抖動。</small></span>
-          <input id="motion-smoothing" type="checkbox" role="switch" aria-labelledby="motion-label" aria-describedby="motion-help" checked>
-        </label>
-        <div class="sensitivity-option">
-          <div class="sensitivity-heading">
-            <label for="motion-sensitivity">手把靈敏度</label>
-            <output id="sensitivity-value" for="motion-sensitivity" aria-hidden="true">100%</output>
+    <aside class="inspector" aria-label="控制器設定與校正面板">
+      <div id="inspector-live" class="inspector-pane">
+        <section class="insp-section readout" aria-labelledby="readout-title">
+          <div class="insp-head">
+            <h2 id="readout-title">即時座標</h2>
           </div>
-          <input id="motion-sensitivity" type="range" min="50" max="200" step="5" value="100" aria-describedby="sensitivity-help">
-          <small id="sensitivity-help">數值越高，靠近中央時的移動越靈敏。預設為 100%。</small>
-        </div>
-      </section>
-    </div>
-  </div>
-</main>
-<script type="module" src="controller.js"></script>
+          <dl>
+            <div><dt>X 軸</dt><dd><span id="x">—</span> <small>mm</small></dd></div>
+            <div><dt>Y 軸</dt><dd><span id="y">—</span> <small>mm</small></dd></div>
+          </dl>
+        </section>
+
+        <section id="calibration-panel" class="insp-section calibration-panel" aria-labelledby="calibration-title" hidden>
+          <div class="insp-head">
+            <h2 id="calibration-title">定位校正檔</h2>
+            <button id="open-studio-btn" type="button" class="link-btn">校正點管理 →</button>
+          </div>
+          <label id="calibration-player" for="calibration-profile">使用的校正檔</label>
+          <select id="calibration-profile"></select>
+          <label class="profile-orientation">
+            <input id="calibration-flipped" type="checkbox" aria-describedby="calibration-flipped-help">
+            <span>磁鐵翻面</span>
+          </label>
+          <small id="calibration-flipped-help">磁鐵用相反的一面朝向板子時啟用。</small>
+          <details>
+            <summary>匯入 5×5 校正 CSV</summary>
+            <form id="calibration-form">
+              <label for="calibration-name">名稱</label>
+              <input id="calibration-name" type="text" placeholder="例如 大磁鐵 A 高度" maxlength="50" required>
+              <label for="calibration-csv">校正 CSV</label>
+              <input id="calibration-csv" type="file" accept=".csv,text/csv" required>
+              <button id="calibration-submit" type="submit">儲存並套用</button>
+            </form>
+          </details>
+          <p id="calibration-message" class="hint" role="status" hidden></p>
+        </section>
+
+        <section class="insp-section controls" aria-labelledby="controls-title">
+          <h2 id="controls-title">手把設定</h2>
+          <p id="detail" class="hint"></p>
+          <p id="controller-usage" class="hint">測量背景前請先移開磁鐵。切換到遊戲前請先中斷 USB 連線。</p>
+          <label class="motion-option">
+            <span><strong id="motion-label">動作平滑</strong><small id="motion-help">減少選單游標和遊戲內的小幅抖動。</small></span>
+            <input id="motion-smoothing" type="checkbox" role="switch" aria-labelledby="motion-label" aria-describedby="motion-help" checked>
+          </label>
+          <div class="sensitivity-option">
+            <div class="sensitivity-heading">
+              <label for="motion-sensitivity">手把靈敏度</label>
+              <output id="sensitivity-value" for="motion-sensitivity" aria-hidden="true">100%</output>
+            </div>
+            <input id="motion-sensitivity" type="range" min="50" max="200" step="5" value="100" aria-describedby="sensitivity-help">
+            <small id="sensitivity-help">數值越高，靠近中央時的移動越靈敏。預設為 100%。</small>
+          </div>
+        </section>
+      </div>
+
+      <div id="inspector-studio" class="inspector-pane" hidden>
+        <section class="insp-section">
+          <div class="insp-head">
+            <h2>目前校正檔</h2>
+            <button id="mode-new" type="button" class="link-btn">新建 5×5</button>
+          </div>
+          <select id="studio-profile-select" aria-label="切換編輯校正檔"></select>
+        </section>
+
+        <section class="insp-section">
+          <div class="insp-head">
+            <span class="row-title">
+              點位 <strong id="cell-coord">(-30, +30)</strong> mm
+              <span id="studio-progress" class="studio-progress"></span>
+            </span>
+            <button id="capture-cell" type="button" class="primary-btn" disabled>錄製此點</button>
+          </div>
+          <div class="xyz-inline">
+            <label><span>Bx</span><input id="cell-bx" type="number" step="1" min="-32768" max="32767"></label>
+            <label><span>By</span><input id="cell-by" type="number" step="1" min="-32768" max="32767"></label>
+            <label><span>Bz</span><input id="cell-bz" type="number" step="1" min="-32768" max="32767"></label>
+          </div>
+          <div class="studio-meta">
+            <span id="cell-delta" class="mono-note">ΔB：—</span>
+            <span id="cell-estimate" class="mono-note" hidden></span>
+            <span id="cell-sat-warn" class="warn-note" hidden>接近 ±4000 mG 飽和</span>
+          </div>
+          <div class="studio-subrow">
+            <label class="inline-check">
+              <input id="auto-advance" type="checkbox" checked>
+              <span>錄製完成後自動跳下一點</span>
+            </label>
+          </div>
+          <p id="capture-hint" class="hint" hidden>尚未連接含原始磁場的 MagPad，僅可預覽或手動輸入數值。</p>
+        </section>
+
+        <section class="insp-section">
+          <div class="insp-head">
+            <span id="bg-card-title" class="row-title">無磁鐵背景</span>
+            <button id="capture-bg" type="button" disabled>實測背景</button>
+          </div>
+          <div class="xyz-inline">
+            <label><span>Bx</span><input id="bg-bx" type="number" step="1" min="-32768" max="32767"></label>
+            <label><span>By</span><input id="bg-by" type="number" step="1" min="-32768" max="32767"></label>
+            <label><span>Bz</span><input id="bg-bz" type="number" step="1" min="-32768" max="32767"></label>
+          </div>
+          <p id="bg-warning" class="warn-note" hidden>背景磁場偏強（|B| &gt; 1000 mG），實測時請移開磁鐵。</p>
+        </section>
+
+        <section class="insp-section studio-footer">
+          <label for="studio-name">檔案名稱</label>
+          <div class="studio-name-row">
+            <input id="studio-name" type="text" maxlength="50" placeholder="例如 大磁鐵_紅色盒子">
+            <button id="studio-save" type="button" class="primary-btn">儲存變更</button>
+          </div>
+          <div class="studio-sub-actions">
+            <button id="studio-export" type="button" class="link-btn">匯出 CSV</button>
+            <button id="clear-val" type="button" class="link-btn warn-link" hidden>清空 4×4 驗證</button>
+            <button id="studio-delete" type="button" class="link-btn warn-link">刪除</button>
+          </div>
+          <p id="studio-message" class="studio-message" role="status" hidden></p>
+        </section>
+      </div>
+    </aside>
+  </main>
+</div>
+<script type="module" src="controller.js?v=5"></script>
 </body>
 </html>

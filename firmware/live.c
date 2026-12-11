@@ -109,7 +109,7 @@ static void estimate(void *argument) {
     for (;;) {
         Reading r;
         osMessageQueueGet(raw_queue, &r, NULL, osWaitForever);
-        Result out = {.seq=r.seq, .tick=r.tick, .start=r.start, .request=r.request};
+        Result out = {.seq=r.seq, .tick=r.tick, .start=r.start, .request=r.request, .raw=r.field};
         tracker_update(&tracker, &out, r.field, r.valid);
         if (osMessageQueuePut(estimated_queue, &out, 0, 0) != osOK) ++estimate_drops;
     }
@@ -131,6 +131,13 @@ static void request_background(uint8_t token) {
     if (token) requested = ((requested & 0xffffff00u) + 256u) | token;
 }
 
+static int16_t clamp_i16(float value) {
+    long v = lroundf(value);
+    if (v < -32768L) return -32768;
+    if (v > 32767L) return 32767;
+    return (int16_t)v;
+}
+
 static void comms(void *argument) {
     (void)argument;
     for (;;) {
@@ -144,13 +151,14 @@ static void comms(void *argument) {
         unsigned drops = acquisition_faults + raw_drops + estimate_drops + filter_drops;
         unsigned elapsed_us = (DWT->CYCCNT-r.start)/(SystemCoreClock/1000000);
         int x = (int)lroundf(r.xy.x*100), y = (int)lroundf(r.xy.y*100);
-        char line[100];
-        snprintf(line, sizeof line, "P,%lu,%lu,%u,%u,%d,%d,%u,%u\r\n",
+        int16_t bx = clamp_i16(r.raw.x), by = clamp_i16(r.raw.y), bz = clamp_i16(r.raw.z);
+        char line[128];
+        snprintf(line, sizeof line, "P,%lu,%lu,%u,%u,%d,%d,%u,%u,%d,%d,%d\r\n",
                  (unsigned long)r.seq, (unsigned long)r.tick, (uint8_t)r.request,
-                 r.state, x, y, drops, elapsed_us);
+                 r.state, x, y, drops, elapsed_us, (int)bx, (int)by, (int)bz);
         board_print(line);
 #ifdef WITH_BLE
-        radio_send(r.seq, r.tick, (uint8_t)r.request, r.state, x, y, drops, elapsed_us);
+        radio_send(r.seq, r.tick, (uint8_t)r.request, r.state, x, y, bx, by, bz);
 #endif
     }
 }

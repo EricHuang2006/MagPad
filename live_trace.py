@@ -142,9 +142,9 @@ class TraceWindow:
             if self.on_board:
                 try:
                     prefix, *fields = line.split(b",")
-                    if prefix != b"P" or len(fields) != 8:
+                    if prefix != b"P" or len(fields) not in (8, 11):
                         raise ValueError()
-                    self.board_frame(*(int(value) for value in fields))
+                    self.board_frame(*(int(value) for value in fields[:8]))
                 except ValueError:
                     self.gap(line.decode(errors="replace").strip())
                 continue
@@ -180,6 +180,8 @@ class TraceWindow:
 
     def board_frame(self, seq, tick, token, state, x, y, drops, elapsed_us):
         self.last_sample = time.monotonic()
+        unified = bool(state & 0x80)
+        state = state & 0x07
         if self.token is None:
             self.last_token = token
             return
@@ -194,7 +196,8 @@ class TraceWindow:
             xy = (x / 100, y / 100)
             self.trail.append(xy)
             self.readout.set_text(f"X  {xy[0]:+5.1f}     Y  {xy[1]:+5.1f}   mm")
-            self.status.set_text(f"Tracking · sample {seq} · board {elapsed_us} µs · faults/drops {drops}")
+            detail = f"Tracking · sample {seq}" if unified else f"Tracking · sample {seq} · board {elapsed_us} µs · faults/drops {drops}"
+            self.status.set_text(detail)
             self.canvas.queue_draw()
         else:
             messages = {0: "Move the magnet away and measure background.",

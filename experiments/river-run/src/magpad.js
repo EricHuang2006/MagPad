@@ -5,11 +5,13 @@ const FRAME_TIMEOUT_MS = 350;
 
 export function parseFrame(line) {
   const parts = line.trim().split(',');
-  if (parts.length !== 9 || parts[0] !== 'P' ||
+  if ((parts.length !== 9 && parts.length !== 12) || parts[0] !== 'P' ||
       !parts.slice(1).every(value => /^-?\d+$/.test(value))) return null;
   const [, , , token, state, x, y] = parts.map(Number);
   if (token < 0 || token > 255 || state < 0 || state > 4 || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-  return {token, state, x: x / 100, y: y / 100};
+  const frame = {token, state, x: x / 100, y: y / 100};
+  if (parts.length === 12) frame.raw = parts.slice(9).map(Number);
+  return frame;
 }
 
 export class MagPad {
@@ -26,6 +28,7 @@ export class MagPad {
     this.state = 0;
     this.lastFrame = -Infinity;
     this.lastReceived = -Infinity;
+    this.rawField = null;
     this.motion.reset();
   }
 
@@ -57,6 +60,7 @@ export class MagPad {
           if (!f) continue;
           this.seenToken = f.token;
           this.lastReceived = performance.now();
+          this.rawField = f.state === 4 ? null : (f.raw ?? null);
           if (this.token === null && !useExistingBackground) {
             this.status = 'Move the magnet away, then measure background.';
             continue;

@@ -16,6 +16,7 @@ typedef struct {
     uint32_t seq, tick, start, request;
     uint8_t state;
     Position xy;
+    Field raw;
 } Result;
 
 typedef struct {

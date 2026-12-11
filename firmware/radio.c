@@ -82,20 +82,19 @@ uint8_t radio_poll(void) {
 }
 
 void radio_send(uint32_t seq, uint32_t tick, uint8_t token, uint8_t state,
-                int16_t x, int16_t y, uint32_t dropped, uint32_t elapsed_us) {
-    // 20 bytes fit the default ATT MTU. STM32 is little endian.
+                int16_t x, int16_t y, int16_t bx, int16_t by, int16_t bz) {
+    // 20 bytes fit the default ATT MTU. Bit 7 on state marks unified raw Bx/By/Bz payload.
     static uint32_t tx_drops;
     if (!subscribed) return;
     uint8_t data[20] = {0};
-    dropped += tx_drops;
-    uint16_t usec = elapsed_us > UINT16_MAX ? UINT16_MAX : elapsed_us;
     memcpy(data, &seq, 4);
     memcpy(data+4, &tick, 4);
     data[8] = token;
-    data[9] = state;
+    data[9] = (uint8_t)((state & 0x07u) | 0x80u);
     memcpy(data+10, &x, 2);
     memcpy(data+12, &y, 2);
-    memcpy(data+14, &dropped, 4);
-    memcpy(data+18, &usec, 2);
+    memcpy(data+14, &bx, 2);
+    memcpy(data+16, &by, 2);
+    memcpy(data+18, &bz, 2);
     if (aci_gatt_update_char_value(service, stream, 0, sizeof data, data)) ++tx_drops;
 }

@@ -1,20 +1,32 @@
-"""Named calibration profiles and position tracking for raw USB firmware."""
+"""Named calibration profiles, 5x5 grid editing, and position tracking for MagPad."""
+
+from __future__ import annotations
 
 import csv
 import io
 import json
 import logging
+import math
+import statistics
 import tempfile
-from collections import deque
+from collections import defaultdict, deque
 from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import median
+from typing import Any
 from uuid import uuid4
 
-from calibration_data import Field, Point, SAMPLES, background_profile, read_calibration
+from calibration_data import AXIS, Field, Point, SAMPLES, background_profile, mean_field, read_calibration
 from field_mesh import FieldMesh
 
 DEFAULT_PROFILE = "default"
+NEAR_LIMIT_MG = 3800
+HIGH_BG_MG = 1000
+GRID_Y = (30, 15, 0, -15, -30)
+GRID_X = (-30, -15, 0, 15, 30)
+VAL_Y = (22.5, 7.5, -7.5, -22.5)
+VAL_X = (-22.5, -7.5, 7.5, 22.5)
+CSV_HEADERS = ("pass", "position", "x_mm", "y_mm", "time_ms", "Bx_mG", "By_mG", "Bz_mG")
 logger = logging.getLogger(__name__)
 
 
@@ -27,17 +39,326 @@ class CalibrationProfile:
     flipped: bool = False
 
     def summary(self) -> dict[str, str | bool]:
-        return {"id": self.id, "name": self.name, "flipped": self.flipped}
+        return {
+            "id": self.id,
+            "name": self.name,
+            "flipped": self.flipped,
+            "editable": self.id != DEFAULT_PROFILE,
+        }
 
 
-def build_profile(profile_id: str, name: str, csv_data: str) -> CalibrationProfile:
+def build_profile(profile_id: str, name: str, csv_data: str, flipped: bool = False) -> CalibrationProfile:
     try:
         estimate = FieldMesh(read_calibration(io.StringIO(csv_data.lstrip("\ufeff"))))
     except (KeyError, TypeError, ValueError, csv.Error) as error:
         raise ValueError("請匯入完整的 5×5 校正 CSV，包含背景及 25 個校正點各 20 筆資料。") from error
     if not estimate.triangles:
         raise ValueError("這份校正的磁場資料無法建立定位網格。")
-    return CalibrationProfile(profile_id, name, csv_data, estimate)
+    return CalibrationProfile(profile_id, name, csv_data, estimate, flipped=flipped)
+
+
+def _round_field(field: Field) -> list[float]:
+    return [round(float(field[0]), 2), round(float(field[1]), 2), round(float(field[2]), 2)]
+
+
+def _validate_field_ints(field: Field) -> tuple[int, int, int]:
+    values = tuple(int(round(float(v))) for v in field)
+    if any(not -32768 <= value <= 32767 for value in values):
+        raise ValueError("磁場數值超出感測器範圍 (-32768..32767 mG)。")
+    return values  # type: ignore[return-value]
+
+
+def evaluate_grid_validation(
+    background: Field,
+    cal_points: dict[Point, Field],
+    val_background: Field,
+    val_points: dict[Point, Field],
+) -> dict[str, Any]:
+    """Evaluate 1..16 held-out Pass 2 points against a 5x5 FieldMesh."""
+    expected_cal = {(float(x), float(y)) for x in AXIS for y in AXIS}
+    if set(cal_points.keys()) != expected_cal:
+        raise ValueError("需要完整的 5×5（25 個座標點）才能進行 4×4 驗證。")
+    expected_val = {(float(x), float(y)) for x in VAL_X for y in VAL_Y}
+    if not val_points:
+        raise ValueError("至少需要 1 個 4×4 驗證點。")
+    if not set(val_points.keys()).issubset(expected_val):
+        raise ValueError("4×4 驗證點座標不合法。")
+
+    cal_deltas = {pt: tuple(m - b for m, b in zip(cal_points[pt], background)) for pt in expected_cal}
+    mesh = FieldMesh(cal_deltas)
+    bg2_cal_deltas = {pt: tuple(m - b for m, b in zip(cal_points[pt], val_background)) for pt in expected_cal}
+    bg2_mesh = FieldMesh(bg2_cal_deltas)
+
+    per_point: list[dict[str, float]] = []
+    errs: list[float] = []
+    flipped_errs: list[float] = []
+    bg2_errs: list[float] = []
+
+    for y_mm in VAL_Y:
+        for x_mm in VAL_X:
+            pt = (float(x_mm), float(y_mm))
+            if pt not in val_points:
+                continue
+            raw_v = val_points[pt]
+            d = (raw_v[0] - val_background[0], raw_v[1] - val_background[1], raw_v[2] - val_background[2])
+            est_x, est_y = mesh(d)
+            err = math.dist((est_x, est_y), pt)
+            f_est_x, f_est_y = mesh((-d[0], -d[1], -d[2]))
+            f_err = math.dist((f_est_x, f_est_y), pt)
+            bg2_err = math.dist(bg2_mesh(d), pt)
+
+            errs.append(err)
+            flipped_errs.append(f_err)
+            bg2_errs.append(bg2_err)
+            per_point.append({
+                "x": x_mm,
+                "y": y_mm,
+                "estX": round(est_x, 2),
+                "estY": round(est_y, 2),
+                "errorMm": round(err, 2),
+                "flippedErrorMm": round(f_err, 2),
+            })
+
+    p90 = statistics.quantiles(errs, n=10, method="inclusive")[8] if len(errs) > 1 else errs[0]
+    return {
+        "count": len(errs),
+        "medianMm": round(statistics.median(errs), 2),
+        "p90Mm": round(p90, 2),
+        "maxMm": round(max(errs), 2),
+        "flippedMedianMm": round(statistics.median(flipped_errs), 2),
+        "bg2MedianMm": round(statistics.median(bg2_errs), 2),
+        "perPoint": per_point,
+    }
+
+
+def parse_profile_grid(csv_data: str) -> dict[str, Any]:
+    rows = list(csv.DictReader(io.StringIO(csv_data.lstrip("\ufeff"))))
+    bg1_samples: list[Field] = []
+    bg2_samples: list[Field] = []
+    cal_samples: dict[Point, list[Field]] = defaultdict(list)
+    val_samples: dict[Point, list[Field]] = defaultdict(list)
+
+    for row in rows:
+        pos = row.get("position", "")
+        pass_id = row.get("pass", "")
+        try:
+            field: Field = (int(row["Bx_mG"]), int(row["By_mG"]), int(row["Bz_mG"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if pass_id == "1" and pos == "background":
+            bg1_samples.append(field)
+        elif pass_id == "2" and pos == "background":
+            bg2_samples.append(field)
+        elif pass_id == "1" and pos == "calibration":
+            pt = (float(row["x_mm"]), float(row["y_mm"]))
+            cal_samples[pt].append(field)
+        elif pass_id == "2" and pos == "validation":
+            pt = (float(row["x_mm"]), float(row["y_mm"]))
+            val_samples[pt].append(field)
+
+    bg1 = mean_field(bg1_samples) if bg1_samples else (0.0, 0.0, 0.0)
+    bg2 = mean_field(bg2_samples) if bg2_samples else None
+
+    cal_means: dict[Point, Field] = {}
+    points: list[dict[str, Any]] = []
+    for y_mm in GRID_Y:
+        for x_mm in GRID_X:
+            pt = (float(x_mm), float(y_mm))
+            samples = cal_samples.get(pt, [])
+            raw_mean = mean_field(samples) if samples else bg1
+            cal_means[pt] = raw_mean
+            delta = (raw_mean[0] - bg1[0], raw_mean[1] - bg1[1], raw_mean[2] - bg1[2])
+            saturated = any(abs(v) >= NEAR_LIMIT_MG for v in raw_mean)
+            points.append({
+                "x": x_mm,
+                "y": y_mm,
+                "raw": [round(v, 1) for v in raw_mean],
+                "delta": [round(v, 1) for v in delta],
+                "saturated": saturated,
+                "count": len(samples),
+            })
+
+    val_means: dict[Point, Field] = {
+        pt: mean_field(samples) for pt, samples in val_samples.items() if samples
+    }
+    validation: dict[str, Any] | None = None
+    per_point_map: dict[Point, dict[str, float]] = {}
+    if val_means and bg2 is not None and len(cal_samples) == 25:
+        validation = evaluate_grid_validation(bg1, cal_means, bg2, val_means)
+        per_point_map = {(item["x"], item["y"]): item for item in validation["perPoint"]}
+
+    validation_points: list[dict[str, Any]] = []
+    for y_mm in VAL_Y:
+        for x_mm in VAL_X:
+            pt = (float(x_mm), float(y_mm))
+            samples = val_samples.get(pt, [])
+            recorded = bool(samples)
+            raw_mean = val_means[pt] if recorded else (bg2 if bg2 is not None else (0.0, 0.0, 0.0))
+            delta = (
+                [round(raw_mean[0] - bg2[0], 1), round(raw_mean[1] - bg2[1], 1), round(raw_mean[2] - bg2[2], 1)]
+                if recorded and bg2 is not None
+                else None
+            )
+            eval_item = per_point_map.get(pt)
+            validation_points.append({
+                "x": x_mm,
+                "y": y_mm,
+                "raw": [round(v, 1) for v in raw_mean] if recorded else [0, 0, 0],
+                "delta": delta,
+                "recorded": recorded,
+                "saturated": recorded and any(abs(v) >= NEAR_LIMIT_MG for v in raw_mean),
+                "count": len(samples),
+                "estX": eval_item["estX"] if eval_item else None,
+                "estY": eval_item["estY"] if eval_item else None,
+                "errorMm": eval_item["errorMm"] if eval_item else None,
+            })
+
+    return {
+        "background": _round_field(bg1),
+        "highBackground": math.hypot(*bg1) > HIGH_BG_MG,
+        "pass2Background": _round_field(bg2) if bg2 is not None else None,
+        "points": points,
+        "validationPoints": validation_points,
+        "validation": validation,
+    }
+
+
+def _format_rows(
+    pass_id: str,
+    position: str,
+    x_mm: str,
+    y_mm: str,
+    start_ms: int,
+    field: tuple[int, int, int],
+) -> list[list[str]]:
+    return [
+        [pass_id, position, x_mm, y_mm, str(start_ms + i * 13), str(field[0]), str(field[1]), str(field[2])]
+        for i in range(SAMPLES)
+    ]
+
+
+def _write_sample_block(
+    writer: Any,
+    existing_rows: list[dict[str, str]],
+    pass_id: str,
+    position: str,
+    x_label: str,
+    y_label: str,
+    target_field: tuple[int, int, int],
+    fallback_t: int,
+    *,
+    force_replace: bool = False,
+) -> None:
+    existing_mean = (
+        mean_field([(int(r["Bx_mG"]), int(r["By_mG"]), int(r["Bz_mG"])) for r in existing_rows])
+        if existing_rows else None
+    )
+    keep = (
+        not force_replace
+        and existing_mean is not None
+        and len(existing_rows) == SAMPLES
+        and all(abs(a - b) <= 0.6 for a, b in zip(existing_mean, target_field))
+    )
+    if keep:
+        for r in existing_rows:
+            writer.writerow([r[h] for h in CSV_HEADERS])
+    else:
+        t0 = int(existing_rows[0]["time_ms"]) if existing_rows else fallback_t
+        for row in _format_rows(pass_id, position, x_label, y_label, t0, target_field):
+            writer.writerow(row)
+
+
+def build_csv_from_grid(
+    background: Field,
+    points: dict[Point, Field],
+    existing_csv: str | None = None,
+    use_pass2_bg: bool = False,
+    val_background: Field | None = None,
+    val_points: dict[Point, Field] | None = None,
+    clear_validation: bool = False,
+) -> str:
+    expected = {(float(x), float(y)) for x in AXIS for y in AXIS}
+    if set(points.keys()) != expected:
+        raise ValueError("需要完整的 5×5（25 個座標點）磁場資料。")
+
+    expected_val = {(float(x), float(y)) for x in VAL_X for y in VAL_Y}
+    clean_val_points: dict[Point, tuple[int, int, int]] | None = None
+    if val_points is not None:
+        if not set(val_points.keys()).issubset(expected_val):
+            raise ValueError("4×4 驗證點座標不合法。")
+        clean_val_points = {pt: _validate_field_ints(field) for pt, field in val_points.items()}
+    clean_val_bg = _validate_field_ints(val_background) if val_background is not None else None
+
+    clean_points = {pt: _validate_field_ints(field) for pt, field in points.items()}
+    clean_bg = _validate_field_ints(background)
+
+    orig_bg1: list[dict[str, str]] = []
+    orig_bg2: list[dict[str, str]] = []
+    orig_cal: dict[Point, list[dict[str, str]]] = defaultdict(list)
+    orig_val: dict[Point, list[dict[str, str]]] = defaultdict(list)
+
+    if existing_csv is not None:
+        for row in csv.DictReader(io.StringIO(existing_csv.lstrip("\ufeff"))):
+            p = row.get("pass", "")
+            pos = row.get("position", "")
+            if p == "1" and pos == "background":
+                orig_bg1.append(row)
+            elif p == "2" and pos == "background":
+                orig_bg2.append(row)
+            elif p == "1" and pos == "calibration":
+                orig_cal[(float(row["x_mm"]), float(row["y_mm"]))].append(row)
+            elif p == "2" and pos == "validation":
+                orig_val[(float(row["x_mm"]), float(row["y_mm"]))].append(row)
+
+    if use_pass2_bg and orig_bg2:
+        bg2_fields: list[Field] = [(int(r["Bx_mG"]), int(r["By_mG"]), int(r["Bz_mG"])) for r in orig_bg2]
+        clean_bg = _validate_field_ints(mean_field(bg2_fields))
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(CSV_HEADERS)
+
+    _write_sample_block(writer, orig_bg1, "1", "background", "", "", clean_bg, 1000, force_replace=use_pass2_bg)
+
+    fallback_t = 11000
+    for y_mm in GRID_Y:
+        for x_mm in GRID_X:
+            pt = (float(x_mm), float(y_mm))
+            _write_sample_block(
+                writer, orig_cal.get(pt, []), "1", "calibration", str(x_mm), str(y_mm),
+                clean_points[pt], fallback_t,
+            )
+            fallback_t += 2000
+
+    if not clear_validation:
+        if clean_val_points is not None:
+            if clean_val_points:
+                effective_val_bg = clean_val_bg
+                if effective_val_bg is None:
+                    effective_val_bg = (
+                        _validate_field_ints(mean_field([(int(r["Bx_mG"]), int(r["By_mG"]), int(r["Bz_mG"])) for r in orig_bg2]))
+                        if orig_bg2 else clean_bg
+                    )
+                _write_sample_block(writer, orig_bg2, "2", "background", "", "", effective_val_bg, fallback_t)
+                fallback_t += 2000
+                for y_mm in VAL_Y:
+                    for x_mm in VAL_X:
+                        pt = (float(x_mm), float(y_mm))
+                        if pt in clean_val_points:
+                            _write_sample_block(
+                                writer, orig_val.get(pt, []), "2", "validation",
+                                f"{x_mm:g}", f"{y_mm:g}", clean_val_points[pt], fallback_t,
+                            )
+                            fallback_t += 2000
+        else:
+            for r in orig_bg2:
+                writer.writerow([r[h] for h in CSV_HEADERS])
+            for y_mm in VAL_Y:
+                for x_mm in VAL_X:
+                    for r in orig_val.get((float(x_mm), float(y_mm)), []):
+                        writer.writerow([r[h] for h in CSV_HEADERS])
+
+    return buf.getvalue()
 
 
 class CalibrationLibrary:
@@ -56,7 +377,7 @@ class CalibrationLibrary:
                 if (not all(isinstance(value, str) for value in (profile_id, name, csv_data))
                         or profile_id in profiles):
                     raise ValueError("Invalid saved calibration profile")
-                profiles[profile_id] = replace(build_profile(profile_id, name, csv_data), flipped=profile_id in flipped)
+                profiles[profile_id] = build_profile(profile_id, name, csv_data, flipped=profile_id in flipped)
             selections = {player: profile_id for player, profile_id in saved["selections"].items()
                           if player in ("P1", "P2", "P3") and profile_id in profiles}
             self.profiles, self.selections = profiles, selections
@@ -87,15 +408,113 @@ class CalibrationLibrary:
                 temp_path.unlink(missing_ok=True)
         self.profiles, self.selections = profiles, selections
 
-    def add(self, name: str, csv_data: str) -> CalibrationProfile:
-        name = name.strip()
-        if not 1 <= len(name) <= 50:
+    def _validate_name(self, name: str, ignore_id: str | None = None) -> str:
+        clean = name.strip()
+        if not 1 <= len(clean) <= 50:
             raise ValueError("校正檔名稱需為 1 到 50 個字元。")
-        if any(profile.name.casefold() == name.casefold() for profile in self.profiles.values()):
+        if any(p.id != ignore_id and p.name.casefold() == clean.casefold() for p in self.profiles.values()):
             raise ValueError("已有同名的校正檔，請換一個名稱。")
-        profile = build_profile(uuid4().hex, name, csv_data)
+        return clean
+
+    def add(self, name: str, csv_data: str) -> CalibrationProfile:
+        clean_name = self._validate_name(name)
+        profile = build_profile(uuid4().hex, clean_name, csv_data)
         self.save({**self.profiles, profile.id: profile}, self.selections)
         return profile
+
+    def add_from_grid(
+        self,
+        name: str,
+        background: Field,
+        points: dict[Point, Field],
+        flipped: bool = False,
+        val_background: Field | None = None,
+        val_points: dict[Point, Field] | None = None,
+    ) -> CalibrationProfile:
+        clean_name = self._validate_name(name)
+        csv_data = build_csv_from_grid(
+            background,
+            points,
+            val_background=val_background,
+            val_points=val_points,
+        )
+        profile = build_profile(uuid4().hex, clean_name, csv_data, flipped=flipped)
+        self.save({**self.profiles, profile.id: profile}, self.selections)
+        return profile
+
+    def get_detail(self, profile_id: str) -> dict[str, Any]:
+        profile = self.profiles[profile_id]
+        return {
+            **profile.summary(),
+            "csv": profile.csv_data,
+            **parse_profile_grid(profile.csv_data),
+        }
+
+    def update(
+        self,
+        profile_id: str,
+        *,
+        name: str | None = None,
+        flipped: bool | None = None,
+        background: Field | None = None,
+        points: dict[Point, Field] | None = None,
+        use_pass2_bg: bool = False,
+        val_background: Field | None = None,
+        val_points: dict[Point, Field] | None = None,
+        clear_validation: bool = False,
+    ) -> CalibrationProfile:
+        current = self.profiles[profile_id]
+        needs_csv_edit = (
+            background is not None
+            or points is not None
+            or use_pass2_bg
+            or val_background is not None
+            or val_points is not None
+            or clear_validation
+        )
+        if profile_id == DEFAULT_PROFILE and (name is not None or needs_csv_edit):
+            raise ValueError("內建「預設 5×5」不可修改點位，請另存為新的校正檔。")
+
+        next_name = self._validate_name(name, ignore_id=profile_id) if name is not None else current.name
+        next_flipped = current.flipped if flipped is None else bool(flipped)
+
+        if needs_csv_edit:
+            parsed = parse_profile_grid(current.csv_data)
+            bg_field: Field = background if background is not None else tuple(parsed["background"])  # type: ignore[assignment]
+            pt_map: dict[Point, Field] = (
+                points
+                if points is not None
+                else {(float(p["x"]), float(p["y"])): tuple(p["raw"]) for p in parsed["points"]}  # type: ignore[misc]
+            )
+            next_csv = build_csv_from_grid(
+                bg_field,
+                pt_map,
+                existing_csv=current.csv_data,
+                use_pass2_bg=use_pass2_bg,
+                val_background=val_background,
+                val_points=val_points,
+                clear_validation=clear_validation,
+            )
+            updated = build_profile(profile_id, next_name, next_csv, flipped=next_flipped)
+        else:
+            updated = replace(current, name=next_name, flipped=next_flipped)
+
+        self.save({**self.profiles, profile_id: updated}, self.selections)
+        return updated
+
+    def delete(self, profile_id: str) -> list[str]:
+        if profile_id not in self.profiles:
+            raise KeyError(profile_id)
+        if profile_id == DEFAULT_PROFILE:
+            raise ValueError("內建「預設 5×5」無法刪除。")
+        next_profiles = {pid: p for pid, p in self.profiles.items() if pid != profile_id}
+        affected = [player for player, pid in self.selections.items() if pid == profile_id]
+        next_selections = {
+            player: (DEFAULT_PROFILE if pid == profile_id else pid)
+            for player, pid in self.selections.items()
+        }
+        self.save(next_profiles, next_selections)
+        return affected
 
     def selected(self, player: str) -> CalibrationProfile:
         return self.profiles[self.selections.get(player, DEFAULT_PROFILE)]

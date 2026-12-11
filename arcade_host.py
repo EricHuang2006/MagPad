@@ -1,7 +1,7 @@
 """Serve the local arcade and keep player inputs assigned across pages."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass
 import logging
@@ -9,26 +9,37 @@ from pathlib import Path
 from struct import Struct
 import sys
 import time
-from typing import Literal
+from typing import Any, Literal
 
 from bleak import BleakClient, BleakScanner
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from serial import Serial, SerialException
 from serial.tools import list_ports
+from starlette.websockets import WebSocketState
 
-from arcade_calibration import CalibrationLibrary, CalibrationProfile, RawTracker, parse_raw_frame
+from arcade_calibration import (
+    CalibrationLibrary,
+    CalibrationProfile,
+    DEFAULT_PROFILE,
+    NEAR_LIMIT_MG,
+    RawTracker,
+    evaluate_grid_validation,
+    parse_raw_frame,
+)
+from calibration_data import Field as MagField, Point as GridPoint, SAMPLES, mean_field
 
 ROOT = Path(__file__).resolve().parent
 BLE_SERVICE = "41b00000-9235-4fe6-b605-2651fe3625a1"
 BLE_STREAM = "41b00001-9235-4fe6-b605-2651fe3625a1"
 BLE_CONTROL = "41b00002-9235-4fe6-b605-2651fe3625a1"
 BLE_PACKET = Struct("<IIBBhhIH")
+BLE_UNIFIED_PACKET = Struct("<IIBBhhhhh")
 BOARD_SAMPLE_HZ = 80
 Player = Literal["P1", "P2", "P3"]
 Transport = Literal["usb", "ble", "mouse"]
@@ -43,26 +54,40 @@ class Frame:
     state: int
     x: float
     y: float
+    raw: tuple[int, int, int] | None = None
+    tick: int | None = None
 
 
 def parse_frame(line: bytes) -> Frame | None:
     fields = line.strip().split(b",")
-    if len(fields) != 9 or fields[0] != b"P":
+    if len(fields) not in (9, 12) or fields[0] != b"P":
         return None
     try:
-        _, _, token, state, x, y, _, _ = map(int, fields[1:])
+        values = list(map(int, fields[1:]))
     except ValueError:
         return None
+    _, tick, token, state, x, y = values[:6]
     if not (0 <= token <= 255 and 0 <= state <= 4 and -32768 <= x <= 32767 and -32768 <= y <= 32767):
         return None
+    if len(values) == 11:
+        bx, by, bz = values[8:11]
+        if any(not -32768 <= v <= 32767 for v in (bx, by, bz)):
+            return None
+        return Frame(token, state, x / 100, y / 100, (bx, by, bz), tick)
     return Frame(token, state, x / 100, y / 100)
 
 
 def parse_ble_frame(data: bytearray) -> Frame | None:
     if len(data) != BLE_PACKET.size:
         return None
-    _, _, token, state, x, y, _, _ = BLE_PACKET.unpack(data)
-    return Frame(token, state, x / 100, y / 100) if state <= 4 else None
+    _, tick, token, raw_state, x, y, _, _ = BLE_PACKET.unpack(data)
+    if raw_state & 0x80:
+        state = raw_state & 0x07
+        if state > 4:
+            return None
+        _, _, _, _, _, _, bx, by, bz = BLE_UNIFIED_PACKET.unpack(data)
+        return Frame(token, state, x / 100, y / 100, (bx, by, bz), tick)
+    return Frame(token, raw_state, x / 100, y / 100) if raw_state <= 4 else None
 
 
 async def close_ble(client: BleakClient) -> None:
@@ -125,6 +150,13 @@ class ArcadeController:
         self.player = player
         self.profile = profile
         self.raw: RawTracker | None = None
+        self.unified = False
+        self.latest_raw: tuple[int, int, int] | None = None
+        self.latest_raw_at = float("-inf")
+        self._capture_samples: list[tuple[int, int, int]] | None = None
+        self._capture_target = 0
+        self._capture_event: asyncio.Event | None = None
+        self._capture_loop: asyncio.AbstractEventLoop | None = None
         self.mouse = mouse
         self.device: Serial | None = None
         self.reader: asyncio.Task[None] | None = None
@@ -141,6 +173,9 @@ class ArcadeController:
 
     def reset_frames(self) -> None:
         self.raw = None
+        self.unified = False
+        self.latest_raw = None
+        self.latest_raw_at = float("-inf")
         self.frame = None
         self.last_received = float("-inf")
         self.last_token = None
@@ -252,10 +287,21 @@ class ArcadeController:
                     self.device = None
                     self.reset_frames()
 
+    def _record_raw_sample(self, sample: tuple[int, int, int]) -> None:
+        self.latest_raw = sample
+        self.latest_raw_at = time.monotonic()
+        if self._capture_samples is not None:
+            self._capture_samples.append(sample)
+            if len(self._capture_samples) >= self._capture_target and self._capture_event is not None:
+                if self._capture_loop is not None:
+                    self._capture_loop.call_soon_threadsafe(self._capture_event.set)
+                else:
+                    self._capture_event.set()
+
     def receive_usb_line(self, line: bytes) -> None:
         frame = parse_frame(line)
         if frame is not None:
-            if self.raw is not None:
+            if frame.raw is None and self.raw is not None:
                 self.reset_frames()
             self.accept_frame(frame)
             return
@@ -264,11 +310,13 @@ class ArcadeController:
         if reading is None:
             return
         tick, sample = reading
-        if self.raw is None or (self.raw.tick is not None and tick < self.raw.tick):
+        int_sample = (int(sample[0]), int(sample[1]), int(sample[2]))
+        self._record_raw_sample(int_sample)
+        if self.raw is None or self.unified or (self.raw.tick is not None and tick < self.raw.tick):
             self.reset_frames()
             self.raw = RawTracker()
         if tick != self.raw.tick:
-            self.accept_frame(Frame(self.raw.token, *self.raw.update(tick, sample, self.profile)))
+            self.accept_frame(Frame(self.raw.token, *self.raw.update(tick, sample, self.profile), raw=int_sample, tick=tick))
 
     def select_profile(self, profile: CalibrationProfile) -> None:
         if self.profile is profile:
@@ -276,12 +324,34 @@ class ArcadeController:
         self.profile = profile
         if self.raw is not None:
             self.raw.positions.clear()
-            self.frame = Frame(self.raw.token, *self.raw.position(profile))
+            if self.raw.background is not None:
+                state, x, y = self.raw.position(profile)
+                token = self.frame.token if self.frame else self.raw.token
+                self.frame = Frame(token, state, x, y, self.latest_raw)
+            elif self.unified and (profile.id != DEFAULT_PROFILE or profile.flipped):
+                token = self.frame.token if self.frame else 0
+                self.frame = Frame(token, 0, 0, 0, self.latest_raw)
 
     def accept_frame(self, frame: Frame) -> None:
         self.expire_measurement()
         self.last_received = time.monotonic()
         self.last_token = frame.token
+
+        if frame.raw is not None and not (self.raw is not None and not self.unified and frame.tick == self.raw.tick):
+            # Unified Live + Raw frame (USB or BLE)
+            self.unified = True
+            self._record_raw_sample(frame.raw)
+            if self.raw is None or (frame.tick is not None and self.raw.tick is not None and frame.tick < self.raw.tick):
+                self.raw = RawTracker()
+            if frame.tick is None or frame.tick != self.raw.tick:
+                tick_val = frame.tick if frame.tick is not None else int(time.monotonic() * 1000) & 0xFFFFFFFF
+                host_state, host_x, host_y = self.raw.update(tick_val, frame.raw, self.profile)
+                if self.profile.id != DEFAULT_PROFILE or self.profile.flipped:
+                    if self.raw.background is not None or self.raw.measuring is not None:
+                        frame = Frame(frame.token, host_state, host_x, host_y, frame.raw, frame.tick)
+                    else:
+                        frame = Frame(frame.token, 0, 0, 0, frame.raw, frame.tick)
+
         if self.pending_token is not None:
             if frame.token != self.pending_token:
                 return
@@ -306,7 +376,11 @@ class ArcadeController:
             self.pending_token = token
             self.deadline = time.monotonic() + 2
             try:
-                if device is not None and self.raw is not None:
+                if self.unified:
+                    if self.raw is None:
+                        self.raw = RawTracker()
+                    self.raw.measure(token)
+                if device is not None and self.raw is not None and not self.unified:
                     self.raw.measure(token)
                 elif device is not None:
                     await asyncio.to_thread(device.write, bytes([token]))
@@ -315,6 +389,35 @@ class ArcadeController:
             except (BleakError, SerialException, OSError, TimeoutError) as error:
                 self.pending_token = None
                 raise HTTPException(409, "無法送出背景測量指令。") from error
+
+    async def capture_samples(self, count: int = SAMPLES) -> dict[str, Any]:
+        if count < 1 or count > 100:
+            raise HTTPException(422, "取樣數需為 1 到 100 筆。")
+        async with self.lock:
+            snap = self.snapshot()
+            if (self.device is None and self.ble is None) or not snap["fresh"]:
+                raise HTTPException(409, "請先連接 MagPad 並確認正在接收資料。")
+            if not snap["rawAvailable"]:
+                raise HTTPException(409, "目前韌體沒有輸出原始 Bx/By/Bz 磁場。請燒錄最新版 live / live-ble 或 raw 韌體。")
+            event = asyncio.Event()
+            self._capture_samples = []
+            self._capture_target = count
+            self._capture_event = event
+            self._capture_loop = asyncio.get_running_loop()
+            try:
+                await asyncio.wait_for(event.wait(), 2.5)
+                samples = list(self._capture_samples[:count])
+            except TimeoutError as error:
+                raise HTTPException(504, "錄製原始磁場逾時，請確認手把連線穩定。") from error
+            finally:
+                self._capture_samples = None
+                self._capture_target = 0
+                self._capture_event = None
+                self._capture_loop = None
+
+        mean = [round(v, 1) for v in mean_field(samples)]
+        saturated = any(abs(v) >= NEAR_LIMIT_MG for v in mean)
+        return {"count": len(samples), "mean": mean, "saturated": saturated}
 
     @property
     def port(self) -> str | None:
@@ -326,12 +429,18 @@ class ArcadeController:
         state = frame.state if frame else 0
         fresh = time.monotonic() - self.last_received < 0.35
         calibrating = self.pending_token is not None or state == 1
+        raw_fresh = self.latest_raw is not None and (time.monotonic() - self.latest_raw_at) < 0.5
+        raw_vals = self.latest_raw if raw_fresh and self.latest_raw is not None else None
         return {
             "version": 1,
             "player": self.player,
             "port": self.port,
             "transport": "usb" if self.device else "ble" if self.ble else "mouse" if self.mouse else None,
-            "firmwareMode": "raw" if self.raw is not None else "live" if frame is not None else None,
+            "firmwareMode": "unified" if self.unified else "raw" if self.raw is not None else "live" if frame is not None else None,
+            "rawAvailable": raw_fresh,
+            "rawBx": raw_vals[0] if raw_vals is not None else None,
+            "rawBy": raw_vals[1] if raw_vals is not None else None,
+            "rawBz": raw_vals[2] if raw_vals is not None else None,
             "profileId": self.profile.id,
             "profileFlipped": self.profile.flipped,
             "label": self.device.port if self.device else self.ble_label,
@@ -370,6 +479,43 @@ class CalibrationSelection(BaseModel):
 
 class CalibrationOrientation(BaseModel):
     flipped: bool
+
+
+class GridPointInput(BaseModel):
+    x: float
+    y: float
+    raw: tuple[float, float, float]
+
+
+class GridCalibrationUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=50)
+    flipped: bool | None = None
+    background: tuple[float, float, float] | None = None
+    points: list[GridPointInput] | None = None
+    usePass2Bg: bool = False
+    validationBackground: tuple[float, float, float] | None = None
+    validationPoints: list[GridPointInput] | None = None
+    clearValidation: bool = False
+
+
+class NewGridCalibration(BaseModel):
+    name: str = Field(min_length=1, max_length=50)
+    flipped: bool = False
+    background: tuple[float, float, float]
+    points: list[GridPointInput]
+    validationBackground: tuple[float, float, float] | None = None
+    validationPoints: list[GridPointInput] | None = None
+
+
+class EvaluateValidationRequest(BaseModel):
+    background: tuple[float, float, float]
+    points: list[GridPointInput]
+    validationBackground: tuple[float, float, float]
+    validationPoints: list[GridPointInput]
+
+
+class CaptureRequest(BaseModel):
+    count: int = Field(default=SAMPLES, ge=1, le=100)
 
 
 class ArcadeLobby:
@@ -449,6 +595,16 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 
+@app.middleware("http")
+async def add_no_cache_header(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    response = await call_next(request)
+    if request.url.path.endswith(("/", ".html", ".css", ".js")):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
 def is_local_origin(headers: dict[str, str]) -> bool:
     origin = headers.get("origin")
     return origin is None or origin == f"http://{headers.get('host')}"
@@ -520,6 +676,121 @@ async def set_calibration_orientation(
                 seat.select_profile(profile)
         return profile.summary()
 
+
+@app.post("/api/calibrations/evaluate")
+async def evaluate_calibration_validation(request: Request, body: EvaluateValidationRequest) -> dict[str, Any]:
+    require_local_origin(request)
+    cal_points: dict[GridPoint, MagField] = {(float(p.x), float(p.y)): p.raw for p in body.points}
+    val_points: dict[GridPoint, MagField] = {(float(p.x), float(p.y)): p.raw for p in body.validationPoints}
+    try:
+        return evaluate_grid_validation(body.background, cal_points, body.validationBackground, val_points)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.post("/api/calibrations/grid", status_code=201)
+async def add_grid_calibration(request: Request, body: NewGridCalibration) -> dict[str, Any]:
+    require_local_origin(request)
+    points: dict[GridPoint, MagField] = {(float(p.x), float(p.y)): p.raw for p in body.points}
+    val_points: dict[GridPoint, MagField] | None = (
+        {(float(p.x), float(p.y)): p.raw for p in body.validationPoints}
+        if body.validationPoints is not None
+        else None
+    )
+    async with lobby.lock:
+        try:
+            profile = lobby.calibrations.add_from_grid(
+                body.name,
+                body.background,
+                points,
+                flipped=body.flipped,
+                val_background=body.validationBackground,
+                val_points=val_points,
+            )
+            return lobby.calibrations.get_detail(profile.id)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        except OSError as error:
+            logger.error("Could not save grid calibration: %s", error)
+            raise HTTPException(500, "無法儲存校正檔。") from error
+
+
+@app.get("/api/calibrations/{profile_id}")
+async def get_calibration_detail(profile_id: str) -> dict[str, Any]:
+    try:
+        return lobby.calibrations.get_detail(profile_id)
+    except KeyError as error:
+        raise HTTPException(404, "找不到這個校正檔。") from error
+
+
+@app.put("/api/calibrations/{profile_id}")
+async def update_calibration(
+    request: Request, profile_id: str, body: GridCalibrationUpdate,
+) -> dict[str, Any]:
+    require_local_origin(request)
+    points: dict[GridPoint, MagField] | None = (
+        {(float(p.x), float(p.y)): p.raw for p in body.points}
+        if body.points is not None
+        else None
+    )
+    val_points: dict[GridPoint, MagField] | None = (
+        {(float(p.x), float(p.y)): p.raw for p in body.validationPoints}
+        if body.validationPoints is not None
+        else None
+    )
+    async with lobby.lock:
+        try:
+            profile = lobby.calibrations.update(
+                profile_id,
+                name=body.name,
+                flipped=body.flipped,
+                background=body.background,
+                points=points,
+                use_pass2_bg=body.usePass2Bg,
+                val_background=body.validationBackground,
+                val_points=val_points,
+                clear_validation=body.clearValidation,
+            )
+            detail = lobby.calibrations.get_detail(profile.id)
+        except KeyError as error:
+            raise HTTPException(404, "找不到這個校正檔。") from error
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        except OSError as error:
+            logger.error("Could not update calibration: %s", error)
+            raise HTTPException(500, "無法更新校正檔。") from error
+        for seat in lobby.players.values():
+            if seat.profile.id == profile_id:
+                seat.select_profile(profile)
+        return detail
+
+
+@app.delete("/api/calibrations/{profile_id}")
+async def delete_calibration(request: Request, profile_id: str) -> dict[str, list[str]]:
+    require_local_origin(request)
+    async with lobby.lock:
+        try:
+            affected = lobby.calibrations.delete(profile_id)
+        except KeyError as error:
+            raise HTTPException(404, "找不到這個校正檔。") from error
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        except OSError as error:
+            logger.error("Could not delete calibration: %s", error)
+            raise HTTPException(500, "無法刪除校正檔。") from error
+        for player in affected:
+            lobby.players[player].select_profile(lobby.calibrations.selected(player))
+        return {"affectedPlayers": affected}
+
+
+@app.post("/api/players/{player}/capture")
+async def capture_player_samples(
+    request: Request, player: Player, body: CaptureRequest | None = None,
+) -> dict[str, Any]:
+    require_local_origin(request)
+    count = body.count if body is not None else SAMPLES
+    return await lobby.players[player].capture_samples(count)
+
 @app.post("/api/controller/connect")
 async def connect(request: Request, selection: PortSelection) -> None:
     require_local_origin(request)
@@ -575,11 +846,11 @@ async def controller_stream(socket: WebSocket) -> None:
         return
     await socket.accept()
     try:
-        while True:
+        while socket.client_state == WebSocketState.CONNECTED:
             await socket.send_json(lobby.snapshot())
             # Windows' asyncio clock can wake early at intervals shorter than its resolution.
             await asyncio.to_thread(time.sleep, 1 / BOARD_SAMPLE_HZ)
-    except (WebSocketDisconnect, OSError):
+    except (WebSocketDisconnect, RuntimeError, OSError):
         return
 
 
