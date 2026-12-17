@@ -580,7 +580,7 @@ class ArcadeLobby:
             await self.players[player].disconnect()
 
 
-lobby = ArcadeLobby(CalibrationLibrary(ROOT / ".magpad" / "calibrations.json", ROOT / "grid-5x5-run1.csv"))
+lobby = ArcadeLobby(CalibrationLibrary(ROOT / ".magpad" / "calibrations.json", ROOT / "calibration" / "grid-5x5-run1.csv"))
 
 
 @asynccontextmanager

@@ -73,14 +73,14 @@ The build produces `firmware/build/magnetometer_test.elf`. On Windows, you can o
 **2. Capture and validate.** Mark −30, −15, 0, +15, and +30 mm on both axes. Keep the board fixed and the magnet in its slider. Use a fresh CSV filename for each run.
 
 ```sh
-python3 grid_check.py --grid 5 --estimator mesh /dev/ttyACM0 grid-5x5-my-capture.csv
+python3 grid_check.py --grid 5 --estimator mesh /dev/ttyACM0 calibration/grid-5x5-my-capture.csv
 ```
 
 On Windows PowerShell, close the viewer or disconnect the USB controller in Arcade to release its ST-LINK port. Use the board's COM port and a new output filename.
 
 ```powershell
 py -m pip install pyserial
-py grid_check.py --grid 5 --estimator mesh COM5 grid-5x5-my-capture.csv
+py grid_check.py --grid 5 --estimator mesh COM5 calibration\grid-5x5-my-capture.csv
 ```
 
 Follow the printed coordinates through 25 calibration marks, then 16 cell centers for an independent accuracy check. The project targets are median error below 5 mm and 90th-percentile error below 10 mm. If a range warning leads you to change the magnet or spacer, start a fresh run so every point uses the same geometry.
@@ -89,23 +89,23 @@ Follow the printed coordinates through 25 calibration marks, then 16 cell center
 
 The recorded CSVs are also available to import from this repository.
 
-- `grid-5x5-new.csv` — 雙層小磁鐵_紅色盒子
-- `grid-5x5-new-2.csv` — 大磁鐵_紅色盒子
+- `calibration/grid-5x5-new.csv` — 雙層小磁鐵_紅色盒子
+- `calibration/grid-5x5-new-2.csv` — 大磁鐵_紅色盒子
 
 ```sh
-export MAGPAD_CALIBRATION="$PWD/grid-5x5-my-capture.csv"
+export MAGPAD_CALIBRATION="$PWD/calibration/grid-5x5-my-capture.csv"
 ./firmware/build.sh && ./firmware/flash.sh live
 ./live_trace.py --board
 ```
 
-Measure the background once more after flashing. The new map stays on the board across power cycles. In a new shell, set `MAGPAD_CALIBRATION` again before future builds to keep using this CSV. The build default is `grid-5x5-run1.csv`.
+Measure the background once more after flashing. The new map stays on the board across power cycles. In a new shell, set `MAGPAD_CALIBRATION` again before future builds to keep using this CSV. The build default is `calibration/grid-5x5-run1.csv`.
 
 ## Compare mesh and KNN accuracy
 
 Run both estimators offline on the same 5×5 capture. Use the bundled run below or substitute your new CSV.
 
 ```sh
-python3 compare_estimators.py grid-5x5-run1.csv
+python3 compare_estimators.py calibration/grid-5x5-run1.csv
 ```
 
 The first comparison uses all 25 calibration marks and scores the separately recorded cell centers. The bundled run contains one of the 16 centers. The second comparison uses just nine calibration marks and tests the other 16 marks from the same pass. Each error is the distance in millimeters between a marked location and the estimate from its mean background-corrected field.
@@ -119,6 +119,6 @@ The first comparison uses all 25 calibration marks and scores the separately rec
 | [grid_check.py](grid_check.py) | Records labeled raw samples. The default 3×3 test checks repeatability. `--grid 5` records a calibration map and measures position error at cell centers. |
 | [field_mesh.py](field_mesh.py) | Python reference implementation of the mesh estimator. The on-board C implementation is in [estimator.c](firmware/estimator.c). |
 | [magpad_serial.py](magpad_serial.py), [magpad_ble.py](magpad_ble.py) | USB serial and Bluetooth helpers used by the PC tools. |
-| [grid-5x5-run1.csv](grid-5x5-run1.csv) | Original 5×5 map used by the default build. The two 3×3 CSVs are earlier feasibility runs. |
+| [calibration/](calibration/) | Recorded calibration CSVs. [grid-5x5-run1.csv](calibration/grid-5x5-run1.csv) is the original 5×5 map used by the default build. `grid-30mm-run1.csv` is an earlier 3×3 feasibility run. |
 | [firmware guide](firmware/README.md) | Build and flash commands, USB and BLE setup, benchmark timing, and wire formats. |
 | [firmware plan](firmware-plan.md) | Design of the Acquire, Estimate, Filter, and Comms threads. |

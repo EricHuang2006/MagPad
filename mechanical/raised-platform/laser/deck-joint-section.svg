@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="368" viewBox="0 0 700 368">
+<title>Assembled deck joint, section along the bolt axis</title>
+<desc>The bolt passes through the deck into the T cut in the side panel. A nut placed from the broad face of the panel takes the threads. Distances are measured from beneath the screw head.</desc>
+<rect width="700" height="368" fill="#faf9f5"/>
+<g font-family="sans-serif" fill="#143836">
+<text x="23" y="32" font-size="21" font-weight="bold">Deck joint · assembled section</text>
+<text x="23" y="56" font-size="14">Looking at the broad face of the upright panel</text>
+<!-- Scale 15 px/mm. Under-head y=101; nut seats at depth 8 mm. -->
+<g stroke="#446e74" stroke-width="1.5" fill="#c0e1df">
+<path d="M28 101 H214.5 V161 H28 Z M265.5 101 H420 V161 H265.5 Z"/>
+<path d="M115 161 H214.5 V221 H197.25 V263 H214.5 V303.5 H265.5 V263 H282.75 V221 H265.5 V161 H365 V332 H115 Z" fill="#8cc1bc"/>
+</g>
+<rect x="217.5" y="100" width="45" height="181" rx="1" fill="#54798e"/>
+<path d="M198 101 V90 Q198 74 216 74 H264 Q282 74 282 90 V101 Z" fill="#425f70"/>
+<g fill="#d58444" stroke="#84451c" stroke-width="1">
+<rect x="198.75" y="221" width="18.75" height="36"/>
+<rect x="262.5" y="221" width="18.75" height="36"/>
+</g>
+<g stroke="#263738" stroke-width="1" fill="none">
+<path d="M280 86 H445 M400 130 H445 M277 239 H445 M256 281 H445 M266 303.5 H445"/>
+</g>
+<g font-size="15">
+<text x="456" y="91">M3 × 12 nylon screw</text>
+<text x="456" y="135">4 mm acrylic deck</text>
+<text x="456" y="235">2.4 mm nut, seated at 8 mm</text>
+<text x="456" y="255" font-size="13">Insert from the panel face.</text>
+<text x="456" y="286">Screw tip at 12 mm</text>
+<text x="456" y="309">Slot ends at 13.5 mm</text>
+</g>
+<text x="23" y="355" font-size="13">The cutout continues through the panel thickness. Hold the nut in place until the thread starts.</text>
+</g></svg>

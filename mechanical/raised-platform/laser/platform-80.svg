@@ -1,0 +1,46 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="214mm" height="192mm" viewBox="0 0 214 192">
+  <title>MagPad 80 mm active area — 4 mm acrylic / units in mm</title>
+  <g stroke-width="0.1" id="score" fill="none" stroke="#0000ff">
+    <path d="M 31.15 19 h 1.7 M 32 18.15 v 1.7" />
+    <path d="M 31.15 39 h 1.7 M 32 38.15 v 1.7" />
+    <path d="M 31.15 59 h 1.7 M 32 58.15 v 1.7" />
+    <path d="M 31.15 79 h 1.7 M 32 78.15 v 1.7" />
+    <path d="M 31.15 99 h 1.7 M 32 98.15 v 1.7" />
+    <path d="M 51.15 19 h 1.7 M 52 18.15 v 1.7" />
+    <path d="M 51.15 39 h 1.7 M 52 38.15 v 1.7" />
+    <path d="M 51.15 59 h 1.7 M 52 58.15 v 1.7" />
+    <path d="M 51.15 79 h 1.7 M 52 78.15 v 1.7" />
+    <path d="M 51.15 99 h 1.7 M 52 98.15 v 1.7" />
+    <path d="M 71.15 19 h 1.7 M 72 18.15 v 1.7" />
+    <path d="M 71.15 39 h 1.7 M 72 38.15 v 1.7" />
+    <path d="M 70 59 h 4 M 72 57 v 4" />
+    <path d="M 71.15 79 h 1.7 M 72 78.15 v 1.7" />
+    <path d="M 71.15 99 h 1.7 M 72 98.15 v 1.7" />
+    <path d="M 91.15 19 h 1.7 M 92 18.15 v 1.7" />
+    <path d="M 91.15 39 h 1.7 M 92 38.15 v 1.7" />
+    <path d="M 91.15 59 h 1.7 M 92 58.15 v 1.7" />
+    <path d="M 91.15 79 h 1.7 M 92 78.15 v 1.7" />
+    <path d="M 91.15 99 h 1.7 M 92 98.15 v 1.7" />
+    <path d="M 111.15 19 h 1.7 M 112 18.15 v 1.7" />
+    <path d="M 111.15 39 h 1.7 M 112 38.15 v 1.7" />
+    <path d="M 111.15 59 h 1.7 M 112 58.15 v 1.7" />
+    <path d="M 111.15 79 h 1.7 M 112 78.15 v 1.7" />
+    <path d="M 111.15 99 h 1.7 M 112 98.15 v 1.7" />
+  </g>
+  <g stroke-width="0.1" id="cut-slots" fill="none" stroke="#ff0000">
+    <rect x="11" y="24" width="4" height="12" rx="0.3" />
+    <rect x="11" y="82" width="4" height="12" rx="0.3" />
+    <rect x="129" y="24" width="4" height="12" rx="0.3" />
+    <rect x="129" y="82" width="4" height="12" rx="0.3" />
+  </g>
+  <g stroke-width="0.1" id="cut-outlines" fill="none" stroke="#ff0000">
+    <rect x="4" y="4" width="136" height="110" rx="4" />
+    <polygon points="4,188 4,126 19,126 19,122.4 31,122.4 31,126 77,126 77,122.4 89,122.4 89,126 104,126 104,188" />
+    <polygon points="110,188 110,126 125,126 125,122.4 137,122.4 137,126 183,126 183,122.4 195,122.4 195,126 210,126 210,188" />
+    <polygon points="149,5 167,5 149,23" />
+    <polygon points="172,5 190,5 172,23" />
+    <polygon points="149,29 167,29 149,47" />
+    <polygon points="172,29 190,29 172,47" />
+  </g>
+</svg>

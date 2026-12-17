@@ -1,0 +1,68 @@
+<div id="nut-fit">
+  <style>
+    #nut-fit svg {display:block; width:min(100%,520px); margin:auto}
+    #nut-fit .moving {transition:transform .8s ease}
+    #nut-fit[data-step="0"] .nut {transform:translate(-74px,37px)}
+    #nut-fit:not([data-step="2"]) .bolt {transform:translateY(-77px)}
+    #nut-fit .guide {visibility:hidden}
+    #nut-fit[data-step="0"] .side-guide,#nut-fit[data-step="1"] .down-guide,#nut-fit[data-step="2"] .stops {visibility:visible}
+    @media(prefers-reduced-motion:reduce){#nut-fit .moving{transition:none}}
+  </style>
+  <div class="viz-row" aria-label="Assembly steps">
+    <button type="button" class="btn">1 · Empty slot</button>
+    <button type="button" class="btn">2 · Slide nut in</button>
+    <button type="button" class="btn">3 · Tighten screw</button>
+  </div>
+  <svg viewBox="0 0 390 264" role="img" aria-label="A side view of the deck and upright. The orange nut enters the wide pocket from the front face. The blue screw comes down from above.">
+    <g stroke="#437a75" stroke-linejoin="round">
+      <path fill="#bcdbd5" d="M90 151H184V183H174V203H184V222H206V203H216V183H206V151H298V247H90Z"/>
+      <path fill="#e2eeea" d="M90 151l12 -6h82v6z M206 151l12 -6h92l-12 6z"/>
+      <path fill="#96bcb3" d="M298 151l12 -6v96l-12 6z"/>
+      <path fill="#cce2dd" d="M55 127H184V151H55Z M206 127H333V151H206Z"/>
+      <path fill="#e4f0ed" d="M55 127l12 -6h278l-12 6H206l9 -5h-22l-9 5Z"/>
+      <path fill="#9ec7be" d="M333 127l12 -6v24l-12 6z"/>
+    </g>
+    <g class="moving bolt" fill="#496f95" stroke="#294967">
+      <path d="M185 126h20v83l-3 4h-14l-3 -4z"/>
+      <path d="M177 126v-7q0 -7 7 -7h22q7 0 7 7v7z"/>
+      <path d="M186 190l18 -4m-18 11l18 -4m-18 11l18 -4m-18 11l18 -4" fill="none"/>
+    </g>
+    <g class="moving nut" stroke="#954c23" stroke-linejoin="round">
+      <path d="M175 188l8 -5h25l7 5l-8 5h-24z" fill="#f9c98d"/>
+      <ellipse cx="195" cy="188" rx="7" ry="2.6" fill="#66442f"/>
+      <path d="M175 188l8 5h24l8 -5v12l-8 4h-24l-8 -4z" fill="#e29b55"/>
+      <path d="M183 193v11m24 -11v11" fill="none"/>
+    </g>
+    <g class="guide side-guide" stroke="#a25527" fill="none" stroke-width="2.5">
+      <path d="M146 214l23 -13m-10 0l10 0l-4 9"/>
+    </g>
+    <g class="guide down-guide" stroke="#496f95" fill="none" stroke-width="2.5">
+      <path d="M223 72v34m-6 -8l6 8l6 -8"/>
+    </g>
+    <path class="guide stops" stroke="#ac591e" stroke-width="3" d="M174 183h10m22 0h10"/>
+  </svg>
+  <div aria-live="polite" class="detail"></div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('nut-fit');
+  const buttons = [...root.querySelectorAll('button')];
+  const captions = ['Orange nut in front of the panel. Its threaded hole faces up.',
+    'Nut in pocket. Hold it here while starting the screw.',
+    'The nut catches under the two ledges. The screw head presses the deck down.'];
+  function show(i) {
+    if (!Number.isInteger(i) || !buttons[i]) i=0;
+    root.dataset.step=i;
+    buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+    root.querySelector('.detail').textContent=captions[i];
+  }
+  show(window.openai?.widgetState?.privateContent?.step);
+  buttons.forEach((b,i)=>b.onclick=()=>{
+    show(i);
+    window.openai?.setWidgetState?.({privateContent:{step:i}})?.catch(()=>{});
+  });
+  window.addEventListener('openai:set_globals', e=>{
+    if (e.detail?.globals?.widgetState) show(e.detail.globals.widgetState.privateContent?.step);
+  });
+})();
+</script>

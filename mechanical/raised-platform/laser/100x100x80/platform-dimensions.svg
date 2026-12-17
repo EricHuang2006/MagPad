@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="510" viewBox="0 0 880 510">
+<defs><marker id="arrow" orient="auto-start-reverse" refX="6" refY="3" markerWidth="7" markerHeight="6" markerUnits="userSpaceOnUse"><path d="M0 0 L6 3 L0 6" fill="none" stroke="#317167"/></marker></defs>
+<rect width="880" height="510" fill="white"/>
+<style>text{font-family:DejaVu Sans,Arial,sans-serif;fill:#20333c}.label{font-size:16px;font-weight:bold}.dim{font-size:16px;fill:#28695f}.edge{fill:#f1f5f6;stroke:#354b56;stroke-width:1.7}.ext{stroke:#8ba69f;stroke-width:1}.measure{stroke:#317167;stroke-width:1.2;marker-start:url(#arrow);marker-end:url(#arrow)}.hole{fill:white;stroke:#435c69;stroke-width:1.2}</style>
+<text x="35" y="42" font-size="27" font-weight="bold">MagPad platform</text>
+<text x="35" y="69" font-size="15">Bolted frame · 4 mm acrylic</text>
+<text class="label" x="95" y="108">Top view</text><text class="label" x="472" y="108">Front view</text>
+<rect class="edge" x="95" y="157" width="300" height="300" rx="12"/>
+<rect class="hole" x="104" y="202" width="12" height="36" rx="0.9"/>
+<rect class="hole" x="104" y="376" width="12" height="36" rx="0.9"/>
+<circle class="hole" cx="110" cy="259" r="5.1"/>
+<circle class="hole" cx="110" cy="355" r="5.1"/>
+<rect class="hole" x="374" y="202" width="12" height="36" rx="0.9"/>
+<rect class="hole" x="374" y="376" width="12" height="36" rx="0.9"/>
+<circle class="hole" cx="380" cy="259" r="5.1"/>
+<circle class="hole" cx="380" cy="355" r="5.1"/>
+<path d="M 122.45 187 h 5.1 M 125 184.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 122.45 247 h 5.1 M 125 244.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 122.45 307 h 5.1 M 125 304.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 122.45 367 h 5.1 M 125 364.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 122.45 427 h 5.1 M 125 424.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 182.45 187 h 5.1 M 185 184.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 182.45 247 h 5.1 M 185 244.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 182.45 307 h 5.1 M 185 304.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 182.45 367 h 5.1 M 185 364.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 182.45 427 h 5.1 M 185 424.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 242.45 187 h 5.1 M 245 184.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 242.45 247 h 5.1 M 245 244.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 239 307 h 12 M 245 301 v 12" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 242.45 367 h 5.1 M 245 364.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 242.45 427 h 5.1 M 245 424.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 302.45 187 h 5.1 M 305 184.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 302.45 247 h 5.1 M 305 244.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 302.45 307 h 5.1 M 305 304.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 302.45 367 h 5.1 M 305 364.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 302.45 427 h 5.1 M 305 424.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 362.45 187 h 5.1 M 365 184.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 362.45 247 h 5.1 M 365 244.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 362.45 307 h 5.1 M 365 304.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 362.45 367 h 5.1 M 365 364.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<path d="M 362.45 427 h 5.1 M 365 424.45 v 5.1" fill="none" stroke="#317167" stroke-width="1.4"/>
+<line class="ext" x1="95" y1="151" x2="95" y2="125"/>
+<line class="ext" x1="395" y1="151" x2="395" y2="125"/>
+<line class="measure" x1="95" y1="134" x2="395" y2="134"/>
+<text class="dim" x="245" y="128" text-anchor="middle" transform="rotate(0 245 128)">10 cm</text>
+<line class="ext" x1="89" y1="157" x2="52" y2="157"/>
+<line class="ext" x1="89" y1="457" x2="52" y2="457"/>
+<line class="measure" x1="61" y1="157" x2="61" y2="457"/>
+<text class="dim" x="53" y="307" text-anchor="middle" transform="rotate(-90 53 307)">10 cm</text>
+<rect class="edge" x="472" y="217" width="300" height="12" rx="0"/>
+<rect class="edge" x="481" y="229" width="12" height="228" rx="0"/>
+<rect class="edge" x="751" y="229" width="12" height="228" rx="0"/>
+<rect class="edge" x="493" y="229" width="258" height="66" rx="0"/>
+<line class="ext" x1="460" y1="457" x2="790" y2="457"/>
+<line class="ext" x1="777" y1="217" x2="822" y2="217"/>
+<line class="ext" x1="777" y1="457" x2="822" y2="457"/>
+<line class="measure" x1="809" y1="217" x2="809" y2="457"/>
+<text class="dim" x="830" y="337" text-anchor="middle" transform="rotate(-90 830 337)">8 cm</text>
+<text x="95" y="490" font-size="13">5 × 5 marks · 20 mm pitch</text>
+<text x="472" y="490" font-size="13">Clear opening · 86 mm wide × 54 mm high</text>
+</svg>

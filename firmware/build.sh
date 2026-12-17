@@ -36,7 +36,7 @@ live=(live.c "$bsp/stm32l475e_iot01_magneto.c" "$sdk/Drivers/BSP/Components/lis3
 "$cc" "${flags[@]}" "${rtflags[@]}" -DRAW_TRACE "${live[@]}" "${board[@]}" "${link[@]}" -o build/magnetometer_test.elf
 if [[ "$target" == raw ]]; then exit 0; fi
 
-python3 -B export_data.py "${MAGPAD_CALIBRATION:-../grid-5x5-run1.csv}" build
+python3 -B export_data.py "${MAGPAD_CALIBRATION:-../calibration/grid-5x5-run1.csv}" build
 "${HOST_CC:-cc}" -O2 -Wall -Wextra -Werror -Ibuild -DHOST_VERIFY benchmark.c estimator.c -lm -o build/verify
 build/verify
 common=("${board[@]}" estimator.c)

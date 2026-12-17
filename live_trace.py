@@ -259,7 +259,7 @@ class TraceWindow:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", nargs="?", default="/dev/ttyACM0")
-    parser.add_argument("--calibration", default="grid-5x5-run1.csv", metavar="CSV")
+    parser.add_argument("--calibration", default="calibration/grid-5x5-run1.csv", metavar="CSV")
     parser.add_argument("--estimator", choices=("knn", "mesh"), default="knn",
                         help="position estimator (default: knn)")
     parser.add_argument("--board", action="store_true", help="plot coordinates computed by the STM32 over USB")

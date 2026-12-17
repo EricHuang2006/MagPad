@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="44mm" height="50mm" viewBox="0 0 44 50">
+  <title>MagPad deck joint test — nominal 4 mm stock, cut at 100%</title>
+  <g stroke-width="0.1" fill="none" stroke="#ff0000">
+    <circle cx="30.0" cy="11" r="1.7" />
+    <rect x="11.0" y="9" width="12" height="4" rx="0.3" />
+    <rect x="3" y="3" width="37" height="16" rx="1" />
+    <polygon points="3,30 11,30 11,26.4 23,26.4 23,30 28.3,30 28.3,34 27.15,34 27.15,36.8 28.3,36.8 28.3,39.5 31.7,39.5 31.7,36.8 32.85,36.8 32.85,34 31.7,34 31.7,30 40,30 40,47 3,47" />
+  </g>
+</svg>
