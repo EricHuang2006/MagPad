@@ -38,6 +38,10 @@ class FieldMesh:
                             self.edges[p, q] = calibration[p], direction, dot(direction, direction)
 
     def __call__(self, field):
+        return self.locate(field)[0]
+
+    def locate(self, field):
+        """Return the estimated (x, y) and the distance in mG from the field to the calibrated surface."""
         # A triangle's closest point is either its interior projection or on an edge.
         best_error = math.inf
         for a, b, c, origin, ab, ac, bb, bc, cc, det in self.triangles:
@@ -57,4 +61,4 @@ class FieldMesh:
             if error < best_error:
                 best_error = error
                 xy = tuple(start + t * (end - start) for start, end in zip(p, q))
-        return xy
+        return xy, math.sqrt(best_error)

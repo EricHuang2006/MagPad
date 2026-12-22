@@ -8,7 +8,7 @@ export function parseFrame(line) {
   if ((parts.length !== 9 && parts.length !== 12) || parts[0] !== 'P' ||
       !parts.slice(1).every(value => /^-?\d+$/.test(value))) return null;
   const [, , , token, state, x, y] = parts.map(Number);
-  if (token < 0 || token > 255 || state < 0 || state > 4 || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (token < 0 || token > 255 || state < 0 || state > 5 || !Number.isFinite(x) || !Number.isFinite(y)) return null;
   const frame = {token, state, x: x / 100, y: y / 100};
   if (parts.length === 12) frame.raw = parts.slice(9).map(Number);
   return frame;
@@ -75,11 +75,11 @@ export class MagPad {
           }
           this.state = f.state;
           this.lastFrame = this.lastReceived;
-          if (f.state === 3) this.motion.update(f.x, f.y, this.lastFrame);
+          if (f.state === 3 || f.state === 5) this.motion.update(f.x, f.y, this.lastFrame);
           else this.motion.reset();
           this.status = ['Measure background.', 'Measuring background. Keep the magnet away.',
             'Background ready. Place the magnet on the pad.', 'Magnet tracking.',
-            'Sensor error. Check the board.'][f.state];
+            'Sensor error. Check the board.', 'Magnet lifted. Put it back on the pad.'][f.state];
         }
       }
     } catch (error) {
@@ -105,7 +105,11 @@ export class MagPad {
   }
 
   tracking(now) {
-    return this.port !== null && this.state === 3 && now - this.lastFrame < FRAME_TIMEOUT_MS;
+    return this.port !== null && (this.state === 3 || this.state === 5) && now - this.lastFrame < FRAME_TIMEOUT_MS;
+  }
+
+  lifted(now) {
+    return this.tracking(now) && this.state === 5;
   }
 
   receiving(now) {

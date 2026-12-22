@@ -1,4 +1,4 @@
-"""Check a 3x3 grid or calibrate on a 5x5 grid and validate at cell centers."""
+"""Check a 3x3 grid, or calibrate on an N×N grid and validate at cell centers."""
 
 from __future__ import annotations
 
@@ -15,7 +15,8 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from calibration_data import AXIS, SAMPLES, mean_field
+from calibration_data import (MAX_GRID_SIZE, PLAY_HALF_RANGE_MM, SAMPLES, Grid, format_mm,
+                              mean_field)
 from field_mesh import FieldMesh
 
 if TYPE_CHECKING:
@@ -125,8 +126,9 @@ def collect_pass(port, output, trial, points, position_label="grid"):
             prompt = "Move the magnet well away for the background reading"
             label = ("background", "", "")
         else:
-            prompt = f"Point {index}/{len(points)}: place the magnet at {point} mm"
-            label = (position_label, *point)
+            x, y = map(format_mm, point)
+            prompt = f"Point {index}/{len(points)}: place the magnet at ({x}, {y}) mm"
+            label = (position_label, x, y)
         rows = capture(port, prompt)
         writer.writerows((trial, *label, *row) for row in rows)
         output.flush()
@@ -186,16 +188,16 @@ def position_estimator(calibration, method):
     return partial(estimate_xy, calibration=calibration)
 
 
-def run_calibration(port, output, method="knn"):
-    axis = AXIS
-    midpoints = [(a + b) / 2 for a, b in zip(axis, axis[1:])]
-    print("Calibration: 25 marks spaced 15 mm apart.")
-    references, warnings = collect_pass(port, output, 1,
-        [(x, y) for y in reversed(axis) for x in axis], "calibration")
+def run_calibration(port, output, grid, method="knn", validate=True):
+    print(f"Calibration: {grid.size * grid.size} marks ({grid.label}) spaced {format_mm(grid.spacing)} mm apart, "
+          f"covering ±{format_mm(grid.half_range)} mm.")
+    references, warnings = collect_pass(port, output, 1, grid.points(), "calibration")
+    if not validate:
+        print(f"Captures near the sensor range limit: {warnings}/{grid.size * grid.size + 1} (includes background)")
+        return
     print("Validation: place the magnet at the center of each square.")
     estimate = position_estimator(references, method)
-    validation, more_warnings = collect_pass(port, output, 2,
-        [(x, y) for y in reversed(midpoints) for x in midpoints], "validation")
+    validation, more_warnings = collect_pass(port, output, 2, grid.validation_points(), "validation")
     errors = []
     for point, field in validation.items():
         x, y = estimate(field)
@@ -203,19 +205,33 @@ def run_calibration(port, output, method="knn"):
         errors.append(error)
         print(f"  {point} mm: estimated ({x:.1f}, {y:.1f}) mm, error {error:.1f} mm")
     p90 = statistics.quantiles(errors, n=10, method="inclusive")[8]
-    print(f"16 held-out positions: median {statistics.median(errors):.1f} mm, P90 {p90:.1f} mm")
-    print(f"Captures near the sensor range limit: {warnings + more_warnings}/43 (includes backgrounds)")
+    print(f"{len(errors)} held-out positions: median {statistics.median(errors):.1f} mm, P90 {p90:.1f} mm")
+    total = len(references) + len(validation) + 2
+    print(f"Captures near the sensor range limit: {warnings + more_warnings}/{total} (includes backgrounds)")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", help="ST-LINK serial port, e.g. COM5 on Windows or /dev/ttyACM0 on Linux")
     parser.add_argument("output", type=Path, help="new CSV path for raw readings")
-    parser.add_argument("--grid", type=int, choices=(3, 5), default=3,
-                        help="3 for repeatability (default), 5 for calibration and validation")
+    parser.add_argument("--grid", type=int, default=3, metavar="N",
+                        help=f"3 for the repeatability check (default); 4 to {MAX_GRID_SIZE} to record "
+                             "an N×N calibration and validate at the cell centers")
+    parser.add_argument("--half-range", type=float, default=PLAY_HALF_RANGE_MM, metavar="MM",
+                        help=f"calibrate from -MM to +MM on both axes (default {PLAY_HALF_RANGE_MM}, the play area)")
+    parser.add_argument("--skip-validation", action="store_true",
+                        help="record the calibration marks only, without the cell-center pass")
     parser.add_argument("--estimator", choices=("knn", "mesh"), default="knn",
-                        help="position estimator for 5x5 validation (default: knn)")
+                        help="position estimator for validation (default: knn)")
     args = parser.parse_args()
+    grid = None
+    if args.grid != 3:
+        try:
+            if args.grid < 4:
+                raise ValueError(f"Use --grid 4 to {MAX_GRID_SIZE} for a calibration grid")
+            grid = Grid.regular(args.grid, args.half_range)
+        except ValueError as exc:
+            parser.error(str(exc))
     try:
         if args.output.exists():
             raise FileExistsError(args.output)
@@ -223,8 +239,8 @@ def main() -> None:
             read_samples(port, 1)
             with args.output.open("x", newline="") as output:
                 csv.writer(output).writerow(("pass", "position", "x_mm", "y_mm", "time_ms", "Bx_mG", "By_mG", "Bz_mG"))
-                if args.grid == 5:
-                    run_calibration(port, output, args.estimator)
+                if grid is not None:
+                    run_calibration(port, output, grid, args.estimator, not args.skip_validation)
                 else:
                     run_feasibility(port, output)
     except FileExistsError as exc:

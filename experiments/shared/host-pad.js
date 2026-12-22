@@ -86,6 +86,7 @@ class HostPad {
 
   receiving(now) { return this.snapshot.fresh && now - this.updatedAt < INPUT_TIMEOUT; }
   tracking(now) { return this.receiving(now) && this.snapshot.tracking; }
+  lifted(now) { return this.tracking(now) && Boolean(this.snapshot.lifted); }
 
   get status() {
     const now = performance.now();
@@ -95,7 +96,7 @@ class HostPad {
     if (!this.receiving(now)) return 'Waiting for fresh positions from the board.';
     if (this.snapshot.calibrating) return 'Measuring background. Keep the magnet away.';
     return ['Measure background in the arcade.', 'Measuring background.', 'Place the magnet on the pad.',
-      'Magnet tracking.', 'Sensor error. Check the board.'][this.state];
+      'Magnet tracking.', 'Sensor error. Check the board.', 'Magnet lifted. Put it back on the pad.'][this.state];
   }
 
   measure() { return hostRequest(`players/${this.player}/measure`, {}); }
@@ -164,7 +165,7 @@ function installPadMenu(pad, menuOpen, onPointer, allowMouse) {
     const y = screenPosition(-magnetY, innerHeight);
     const scrolling = onPointer?.(moved ? {x, y} : null);
     const mouseActive = !allowMouse() && now - mouseAt < 650;
-    const hit = moved && !scrolling && !mouseActive ? document.elementFromPoint(x, y)?.closest('[data-pad-menu]') ?? null : null;
+    const hit = moved && !scrolling && !mouseActive && !pad.lifted(now) ? document.elementFromPoint(x, y)?.closest('[data-pad-menu]') ?? null : null;
     const owner = hit?.dataset.padPlayer;
     pointer.hidden = false;
     pointer.style.translate = `${x}px ${y}px`;

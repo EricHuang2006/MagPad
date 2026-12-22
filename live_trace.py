@@ -140,6 +140,8 @@ class TraceWindow:
                 self.skip_first_line = False
                 continue
             if self.on_board:
+                if line.startswith(b"C,"):
+                    continue  # once-a-second calibration status from the board
                 try:
                     prefix, *fields = line.split(b",")
                     if prefix != b"P" or len(fields) not in (8, 11):
@@ -203,7 +205,8 @@ class TraceWindow:
             messages = {0: "Move the magnet away and measure background.",
                         1: "Measuring background. Keep the magnet away.",
                         2: "Background measured. Move the magnet over the grid.",
-                        4: "Sensor read failed. Check the board."}
+                        4: "Sensor read failed. Check the board.",
+                        5: "Magnet lifted. Put it back on the pad."}
             self.gap(messages.get(state, "Unknown board status"))
 
     def draw(self, canvas, ctx):

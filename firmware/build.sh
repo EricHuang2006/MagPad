@@ -24,7 +24,7 @@ flags=(-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -DSTM32L475xx 
        -I"$sdk/Projects/B-L475E-IOT01A/Examples/BSP/Inc" -I"$bsp" -I"$hal/Inc" -I"$cmsis/Include" -I"$dev/Include")
 board=(board.c "$dev/Source/Templates/system_stm32l4xx.c" "$dev/Source/Templates/gcc/startup_stm32l475xx.s"
         "$bsp/stm32l475e_iot01.c")
-for mod in cortex gpio i2c i2c_ex uart uart_ex rcc rcc_ex pwr pwr_ex dma; do
+for mod in cortex gpio i2c i2c_ex uart uart_ex rcc rcc_ex pwr pwr_ex dma flash flash_ex; do
     board+=("$hal/Src/stm32l4xx_hal_$mod.c")
 done
 board+=("$hal/Src/stm32l4xx_hal.c")
@@ -37,8 +37,10 @@ live=(live.c "$bsp/stm32l475e_iot01_magneto.c" "$sdk/Drivers/BSP/Components/lis3
 if [[ "$target" == raw ]]; then exit 0; fi
 
 python3 -B export_data.py "${MAGPAD_CALIBRATION:-../calibration/grid-5x5-run1.csv}" build
-"${HOST_CC:-cc}" -O2 -Wall -Wextra -Werror -Ibuild -DHOST_VERIFY benchmark.c estimator.c -lm -o build/verify
+"${HOST_CC:-cc}" -O2 -Wall -Wextra -Werror -I. -Ibuild -DHOST_VERIFY benchmark.c estimator.c -lm -o build/verify
 build/verify
+"${HOST_CC:-cc}" -O2 -Wall -Wextra -Werror -I. -Ibuild host_test.c link.c tracker.c estimator.c -lm -o build/host_test
+build/host_test
 common=("${board[@]}" estimator.c)
 "$cc" "${flags[@]}" benchmark.c "${common[@]}" "${link[@]}" -o build/benchmark.elf
 case "${LIVE_ESTIMATOR:-mesh}" in
@@ -46,7 +48,7 @@ case "${LIVE_ESTIMATOR:-mesh}" in
     knn) rtflags+=(-DLIVE_KNN) ;;
     *) echo "LIVE_ESTIMATOR must be mesh or knn" >&2; exit 2 ;;
 esac
-live+=(tracker.c)
+live+=(tracker.c link.c storage.c)
 "$cc" "${flags[@]}" "${rtflags[@]}" "${live[@]}" "${common[@]}" "${link[@]}" -o build/live.elf
 blue="$blue_cube/Middlewares/ST/BlueNRG-MS"
 blue_config="$blue_cube/Projects/NUCLEO-L476RG/Applications/SampleApp/Inc"

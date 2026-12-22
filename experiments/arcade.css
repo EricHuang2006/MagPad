@@ -296,7 +296,8 @@ button:disabled { opacity: .46; cursor: default; }
     min-height: 100svh;
     padding-bottom: clamp(24px, 6svh, 72px);
   }
-  .games { margin-top: max(clamp(88px, 20svh, 230px), calc(94svh - 34rem)); }
+  /* Anchor the lobby low to show the backdrop, but cap the gap on tall windows. */
+  .games { margin-top: max(clamp(88px, 20svh, 230px), min(calc(94svh - 34rem), 25svh)); }
 }
 
 @media (min-width: 1000px) {
@@ -321,7 +322,8 @@ button:disabled { opacity: .46; cursor: default; }
 
     .top-bar, .games { flex: none; }
     .games {
-      margin-top: max(clamp(72px, calc(15svh / var(--lobby-scale)), 230px), calc(94svh / var(--lobby-scale) - 34rem));
+      margin-top: max(clamp(72px, calc(15svh / var(--lobby-scale)), 230px),
+                      min(calc(94svh / var(--lobby-scale) - 34rem), calc(25svh / var(--lobby-scale))));
     }
 
     .controller {

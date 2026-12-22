@@ -235,7 +235,8 @@ button:hover:enabled { filter: brightness(1.12); }
     linear-gradient(transparent calc(50% - .5px), #4b6168 50%, transparent calc(50% + .5px)),
     linear-gradient(90deg, #ffffff12 1px, transparent 1px),
     linear-gradient(#ffffff12 1px, transparent 1px);
-  background-size: auto, auto, auto, calc(100% / 6) calc(100% / 6), calc(100% / 6) calc(100% / 6);
+  background-size: auto, auto, auto, calc(100% / var(--plot-divisions, 6)) calc(100% / var(--plot-divisions, 6)),
+    calc(100% / var(--plot-divisions, 6)) calc(100% / var(--plot-divisions, 6));
 }
 
 .axis-x, .axis-y { position: absolute; display: flex; justify-content: space-between; color: var(--muted); font: .74rem/1 var(--mono); }
@@ -475,6 +476,9 @@ button:hover:enabled { filter: brightness(1.12); }
 
 .studio-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font: .76rem/1.4 var(--mono); }
 .mono-note { color: var(--muted); }
+.readout-note { margin: 8px 0 0; font: .72rem/1.4 var(--mono); }
+.readout-note[data-tone="warn"] { color: var(--amber, #f2c46d); }
+#marker[data-lifted="true"] { opacity: .4; }
 .warn-note { margin-top: 6px; color: var(--warn); font-size: .79rem; }
 .studio-subrow { margin-top: 10px; }
 .inline-check { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); cursor: pointer; }
@@ -520,3 +524,8 @@ button:hover:enabled { filter: brightness(1.12); }
   .inspector { border-left: 0; border-top: 1px solid var(--line); }
   .insp-section { padding: 14px 16px; }
 }
+
+.grid-config { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.grid-config label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.grid-config input { width: 5.5em; }
+.grid-config :disabled { opacity: .55; }

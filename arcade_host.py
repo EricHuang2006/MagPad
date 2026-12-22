@@ -15,7 +15,7 @@ from bleak import BleakClient, BleakScanner
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
-from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -32,12 +32,19 @@ from arcade_calibration import (
     evaluate_grid_validation,
     parse_raw_frame,
 )
-from calibration_data import Field as MagField, Point as GridPoint, SAMPLES, mean_field
+from calibration_data import (MAX_GRID_SIZE, MIN_GRID_SIZE, PLAY_HALF_RANGE_MM, Field as MagField, Grid,
+                              Point as GridPoint, SAMPLES, mean_field)
+from magpad_board import BoardStatus, calibration_frame, parse_status_bytes, parse_status_line
 
 ROOT = Path(__file__).resolve().parent
 BLE_SERVICE = "41b00000-9235-4fe6-b605-2651fe3625a1"
 BLE_STREAM = "41b00001-9235-4fe6-b605-2651fe3625a1"
 BLE_CONTROL = "41b00002-9235-4fe6-b605-2651fe3625a1"
+BLE_STATUS = "41b00003-9235-4fe6-b605-2651fe3625a1"
+BLE_WRITE_BYTES = 20
+BOARD_REPLY_SECONDS = 4
+BOARD_RETRY_SECONDS = 10
+LIFTED = 5
 BLE_PACKET = Struct("<IIBBhhIH")
 BLE_UNIFIED_PACKET = Struct("<IIBBhhhhh")
 BOARD_SAMPLE_HZ = 80
@@ -67,7 +74,7 @@ def parse_frame(line: bytes) -> Frame | None:
     except ValueError:
         return None
     _, tick, token, state, x, y = values[:6]
-    if not (0 <= token <= 255 and 0 <= state <= 4 and -32768 <= x <= 32767 and -32768 <= y <= 32767):
+    if not (0 <= token <= 255 and 0 <= state <= LIFTED and -32768 <= x <= 32767 and -32768 <= y <= 32767):
         return None
     if len(values) == 11:
         bx, by, bz = values[8:11]
@@ -83,7 +90,7 @@ def parse_ble_frame(data: bytearray) -> Frame | None:
     _, tick, token, raw_state, x, y, _, _ = BLE_PACKET.unpack(data)
     if raw_state & 0x80:
         state = raw_state & 0x07
-        if state > 4:
+        if state > LIFTED:
             return None
         _, _, _, _, _, _, bx, by, bz = BLE_UNIFIED_PACKET.unpack(data)
         return Frame(token, state, x / 100, y / 100, (bx, by, bz), tick)
@@ -137,7 +144,7 @@ def read_available(device: Serial) -> bytes:
     return device.read(min(device.in_waiting, 512) or 1)
 
 
-def available_ports() -> list[dict[str, str | bool]]:
+def available_ports() -> list[dict[str, Any]]:
     ports = sorted(list_ports.comports(), key=lambda port: (port.vid != 0x0483, port.device))
     return [
         {"device": port.device, "label": port.description or port.device, "preferred": port.vid == 0x0483}
@@ -170,6 +177,11 @@ class ArcadeController:
         self.pending_token: int | None = None
         self.deadline = 0.0
         self.error: str | None = None
+        # Calibration on the board: its last status, or None for firmware without uploads.
+        self.board: BoardStatus | None = None
+        self.board_reply: asyncio.Event | None = None
+        self.board_sync: asyncio.Task[None] | None = None
+        self.board_failed: tuple[int, float] | None = None
 
     def reset_frames(self) -> None:
         self.raw = None
@@ -180,6 +192,84 @@ class ArcadeController:
         self.last_received = float("-inf")
         self.last_token = None
         self.pending_token = None
+        self.board = None
+        self.board_failed = None
+
+    @property
+    def board_in_sync(self) -> bool:
+        return self.board is not None and self.board.crc == self.profile.board_crc
+
+    def board_status(self, status: BoardStatus) -> None:
+        self.board = status
+        if self.board_reply is not None:
+            self.board_reply.set()
+        self.schedule_board_sync()
+
+    def schedule_board_sync(self) -> None:
+        """Upload the selected profile when the board holds a different one."""
+        if self.board is None or self.board_in_sync or (self.board_sync and not self.board_sync.done()):
+            return
+        if self.board_failed and self.board_failed[0] == self.profile.board_crc and time.monotonic() < self.board_failed[1]:
+            return
+        self.board_sync = asyncio.get_running_loop().create_task(self.sync_board())
+
+    async def sync_board(self) -> None:
+        profile = self.profile
+        data = calibration_frame(profile.board_blob)
+        device, client, before = self.device, self.ble, self.board
+        reply = self.board_reply = asyncio.Event()
+        try:
+            async with self.lock:
+                if device is not None and device is self.device:
+                    await asyncio.to_thread(device.write, data)
+                elif client is not None and client is self.ble:
+                    for start in range(0, len(data), BLE_WRITE_BYTES):
+                        chunk = data[start:start + BLE_WRITE_BYTES]
+                        await asyncio.wait_for(client.write_gatt_char(BLE_CONTROL, chunk, response=True), 3)
+                else:
+                    return
+            deadline = time.monotonic() + BOARD_REPLY_SECONDS
+            while time.monotonic() < deadline:
+                if client is not None:
+                    status = parse_status_bytes(bytes(await asyncio.wait_for(client.read_gatt_char(BLE_STATUS), 2)))
+                    if status is not None:
+                        self.board = status
+                    await asyncio.sleep(0.15)
+                else:
+                    reply.clear()
+                    try:
+                        await asyncio.wait_for(reply.wait(), max(0.05, deadline - time.monotonic()))
+                    except TimeoutError:
+                        break
+                status = self.board
+                if status is None or before is None or status.counter == before.counter:
+                    continue
+                if status.crc == profile.board_crc:
+                    if status.result != "ok":
+                        logger.warning("%s: board runs the calibration but could not save it (%s)", self.player, status.result)
+                    self.board_failed = None
+                    return
+                logger.warning("%s: board refused the calibration upload (%s)", self.player, status.result)
+                break
+            else:
+                logger.warning("%s: board did not confirm the calibration upload", self.player)
+        except (BleakError, SerialException, OSError, TimeoutError) as error:
+            logger.warning("%s: calibration upload failed: %s", self.player, error)
+        finally:
+            if self.board_reply is reply:
+                self.board_reply = None
+        self.board_failed = (profile.board_crc, time.monotonic() + BOARD_RETRY_SECONDS)
+
+    async def read_board_status(self, client: BleakClient) -> None:
+        if client.services.get_characteristic(BLE_STATUS) is None:
+            return
+        try:
+            status = parse_status_bytes(bytes(await asyncio.wait_for(client.read_gatt_char(BLE_STATUS), 3)))
+        except (BleakError, OSError, TimeoutError) as error:
+            logger.warning("Could not read the MagPad calibration status: %s", error)
+            return
+        if status is not None and client is self.ble:
+            self.board_status(status)
 
     async def connect(self, port: str) -> None:
         async with self.lock:
@@ -224,6 +314,7 @@ class ArcadeController:
                 self.ble_preference = await request_fast_ble(client.address)
                 if self.ble is not client or not client.is_connected:
                     raise BleakError("MagPad disconnected during subscription")
+                await self.read_board_status(client)
             except (BleakError, OSError, TimeoutError, asyncio.CancelledError) as error:
                 self.detach_ble()
                 self.reset_frames()
@@ -299,6 +390,11 @@ class ArcadeController:
                     self._capture_event.set()
 
     def receive_usb_line(self, line: bytes) -> None:
+        if line.startswith(b"C,"):
+            status = parse_status_line(line)
+            if status is not None:
+                self.board_status(status)
+            return
         frame = parse_frame(line)
         if frame is not None:
             if frame.raw is None and self.raw is not None:
@@ -322,8 +418,11 @@ class ArcadeController:
         if self.profile is profile:
             return
         self.profile = profile
+        self.board_failed = None
+        if self.board is not None:
+            self.schedule_board_sync()
         if self.raw is not None:
-            self.raw.positions.clear()
+            self.raw.use_profile(profile)
             if self.raw.background is not None:
                 state, x, y = self.raw.position(profile)
                 token = self.frame.token if self.frame else self.raw.token
@@ -346,7 +445,8 @@ class ArcadeController:
             if frame.tick is None or frame.tick != self.raw.tick:
                 tick_val = frame.tick if frame.tick is not None else int(time.monotonic() * 1000) & 0xFFFFFFFF
                 host_state, host_x, host_y = self.raw.update(tick_val, frame.raw, self.profile)
-                if self.profile.id != DEFAULT_PROFILE or self.profile.flipped:
+                if not self.board_in_sync and (self.board is not None or self.profile.id != DEFAULT_PROFILE
+                                               or self.profile.flipped):
                     if self.raw.background is not None or self.raw.measuring is not None:
                         frame = Frame(frame.token, host_state, host_x, host_y, frame.raw, frame.tick)
                     else:
@@ -419,6 +519,18 @@ class ArcadeController:
         saturated = any(abs(v) >= NEAR_LIMIT_MG for v in mean)
         return {"count": len(samples), "mean": mean, "saturated": saturated}
 
+    def calibration_location(self) -> str | None:
+        """Where positions are computed: 'board', 'syncing' (upload in progress) or 'host'."""
+        if self.device is None and self.ble is None:
+            return None
+        if self.board_in_sync:
+            return "board"
+        if self.board is not None:
+            return "syncing" if self.board_sync is not None and not self.board_sync.done() else "host"
+        if self.unified and self.profile.id == DEFAULT_PROFILE and not self.profile.flipped:
+            return "board"
+        return "host"
+
     @property
     def port(self) -> str | None:
         return self.device.port if self.device else self.ble.address if self.ble else None
@@ -447,7 +559,13 @@ class ArcadeController:
             "state": state,
             "hasFrame": self.last_token is not None,
             "fresh": fresh,
-            "tracking": fresh and state == 3 and not calibrating,
+            "tracking": fresh and state in (3, LIFTED) and not calibrating,
+            "lifted": fresh and state == LIFTED and not calibrating,
+            "lift": round(self.raw.lift, 3) if self.raw is not None and self.raw.lift is not None else None,
+            "liftThreshold": self.profile.lift_on,
+            "calibrationOn": self.calibration_location(),
+            "boardCalibration": {"size": self.board.size, "source": self.board.source, "result": self.board.result,
+                                 "inSync": self.board_in_sync} if self.board is not None else None,
             "calibrating": calibrating,
             "x": frame.x if frame else 0,
             "y": frame.y if frame else 0,
@@ -621,17 +739,26 @@ async def controller_state() -> LobbyState:
 
 
 @app.get("/api/ports")
-async def get_ports() -> list[dict[str, str | bool]]:
+async def get_ports() -> list[dict[str, Any]]:
     return await asyncio.to_thread(available_ports)
 
 
 @app.get("/api/calibrations")
-async def get_calibrations() -> list[dict[str, str | bool]]:
+async def get_calibrations() -> list[dict[str, Any]]:
     return [profile.summary() for profile in lobby.calibrations.profiles.values()]
 
 
+@app.get("/api/calibrations/layout")
+async def calibration_layout(
+    size: int = Query(ge=MIN_GRID_SIZE, le=MAX_GRID_SIZE),
+    halfRange: float = Query(PLAY_HALF_RANGE_MM, ge=1, le=100),  # noqa: N803 (query name used by the page)
+) -> dict[str, Any]:
+    """Grid coordinates for a new N×N recording, computed here so the page and the CSV always agree."""
+    return {**Grid.regular(size, halfRange).describe(), "playHalfRange": PLAY_HALF_RANGE_MM}
+
+
 @app.post("/api/calibrations", status_code=201)
-async def add_calibration(request: Request, calibration: NewCalibration) -> dict[str, str | bool]:
+async def add_calibration(request: Request, calibration: NewCalibration) -> dict[str, Any]:
     require_local_origin(request)
     async with lobby.lock:
         try:
@@ -644,7 +771,7 @@ async def add_calibration(request: Request, calibration: NewCalibration) -> dict
 
 
 @app.post("/api/players/{player}/calibration")
-async def select_calibration(request: Request, player: Player, selection: CalibrationSelection) -> dict[str, str | bool]:
+async def select_calibration(request: Request, player: Player, selection: CalibrationSelection) -> dict[str, Any]:
     require_local_origin(request)
     async with lobby.lock:
         try:
@@ -661,7 +788,7 @@ async def select_calibration(request: Request, player: Player, selection: Calibr
 @app.post("/api/calibrations/{profile_id}/orientation")
 async def set_calibration_orientation(
     request: Request, profile_id: str, orientation: CalibrationOrientation,
-) -> dict[str, str | bool]:
+) -> dict[str, Any]:
     require_local_origin(request)
     async with lobby.lock:
         try:

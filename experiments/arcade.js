@@ -16,9 +16,9 @@ function padStatus(pad, now) {
   if (!pad.snapshot.hasFrame) return [connection + ' · 等待資料', '請確認板子正在送出 MagPad 韌體資料。'];
   if (!pad.receiving(now)) return [connection + ' · 資料中斷', '請檢查手把連接。'];
   if (pad.snapshot.calibrating) return [connection + ' · 測量背景中', '請保持磁鐵遠離感測器。'];
-  const labels = ['需要測量背景', '測量背景中', '等待磁鐵', '可使用', '感測器錯誤'];
+  const labels = ['需要測量背景', '測量背景中', '等待磁鐵', '可使用', '感測器錯誤', '磁鐵已抬起'];
   const hints = ['移開磁鐵，再按「測量背景」。', '請保持磁鐵遠離感測器。', '請把磁鐵放回校正區。',
-    '移動磁鐵操作游標，停在封面上即可選取。', '請檢查板子上的磁力計。'];
+    '移動磁鐵操作游標，停在封面上即可選取。', '請檢查板子上的磁力計。', '把磁鐵放回板面即可繼續操作。'];
   return [connection + ' · ' + labels[pad.state], hints[pad.state]];
 }
 

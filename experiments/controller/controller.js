@@ -2,10 +2,14 @@ import {MagPad} from '../river-run/src/magpad.js';
 import {findHostLobby, hostRequest, installLobbyMenu} from '../shared/host-pad.js';
 import {motionSensitivity, motionSmoothingEnabled, setMotionSensitivity, setMotionSmoothing} from '../shared/pad-motion.js';
 
-const GRID_Y = [30, 15, 0, -15, -30];
-const GRID_X = [-30, -15, 0, 15, 30];
-const VAL_Y = [22.5, 7.5, -7.5, -22.5];
-const VAL_X = [-22.5, -7.5, 7.5, 22.5];
+// The grid comes from the selected profile, or from the host's layout for a new recording.
+let grid = {size: 5, spacing: 15, halfRange: 30, axis: [-30, -15, 0, 15, 30], validationAxis: [-22.5, -7.5, 7.5, 22.5]};
+let GRID_X = grid.axis;
+let GRID_Y = grid.axis.slice().reverse();
+let VAL_X = grid.validationAxis;
+let VAL_Y = grid.validationAxis.slice().reverse();
+const DEFAULT_NEW_GRID_SIZE = 8;
+const PLAY_HALF_RANGE_MM = 30;
 const NEAR_LIMIT_MG = 3800;
 const FULL_SCALE_MG = 4000;
 const HIGH_BG_MG = 1000;
@@ -15,13 +19,14 @@ const TRAIL_MIN_MOVEMENT_MM = 0.1;
 const lobby = await findHostLobby();
 let pad = lobby ? (lobby.players.find(player => player.port) ?? lobby.players[0]) : new MagPad();
 const supportsSerial = Boolean(lobby) || 'serial' in navigator;
-const range = 30;
+let range = PLAY_HALF_RANGE_MM; // half-width of the drawn plot, in mm
 const states = [
   ['idle', '等待背景測量', '移開磁鐵後，按「測量背景」。'],
   ['wait', '正在測量背景', '請保持磁鐵遠離感測器。'],
   ['idle', '未偵測到磁鐵', '背景已備妥。將磁鐵放回校正區內。'],
   ['live', '追蹤中', ''],
   ['error', '感測器錯誤', '請檢查板子上的磁力計。'],
+  ['wait', '磁鐵已抬起', '游標停在抬起前的位置。把磁鐵放回板面即可繼續。'],
 ];
 
 const el = id => document.getElementById(id);
@@ -39,6 +44,8 @@ const fieldChannels = Array.from(el('field-levels').children, channel => ({
   value: channel.querySelector('.field-value'),
 }));
 const marker = el('marker');
+const computeLocation = el('compute-location');
+const liftReading = el('lift-reading');
 const plotEl = document.querySelector('.plot');
 const trailOptions = el('trail-options');
 const trailEnabled = el('trail-enabled');
@@ -98,6 +105,12 @@ const studioExportBtn = el('studio-export');
 const clearValBtn = el('clear-val');
 const studioDeleteBtn = el('studio-delete');
 const studioMessage = el('studio-message');
+const gridConfig = el('grid-config');
+const gridSizeSelect = el('grid-size');
+const gridHalfRange = el('grid-half-range');
+const gridSpacing = el('grid-spacing');
+const axisLabels = {xMin: el('axis-x-min'), xMax: el('axis-x-max'), yMin: el('axis-y-min'), yMax: el('axis-y-max')};
+const gridUnit = el('grid-unit');
 
 let pending = false;
 let profileBusy = false;
@@ -113,6 +126,36 @@ document.addEventListener('visibilitychange', () => { trailAnchor = null; });
 
 const cellKey = (cx, cy) => `${cx},${cy}`;
 const fmtCoord = v => (v > 0 ? `+${v}` : String(v));
+const calCount = () => GRID_X.length * GRID_Y.length;
+const valCount = () => VAL_X.length * VAL_Y.length;
+const gridLabel = () => `${GRID_X.length}×${GRID_Y.length}`;
+const valLabel = () => `${VAL_X.length}×${VAL_Y.length}`;
+
+function setGrid(next) {
+  grid = next;
+  GRID_X = next.axis.slice();
+  GRID_Y = next.axis.slice().reverse();
+  VAL_X = next.validationAxis.slice();
+  VAL_Y = next.validationAxis.slice().reverse();
+  // Draw at least the play area, widened in 10 mm steps for grids that reach past it.
+  range = Math.max(PLAY_HALF_RANGE_MM, Math.ceil(Math.max(...next.axis.map(Math.abs)) / 10) * 10);
+  plotEl.style.setProperty('--plot-divisions', String(2 * range / 10));
+  setText(axisLabels.xMin, `−${range}`);
+  setText(axisLabels.xMax, `+${range}`);
+  setText(axisLabels.yMin, `−${range}`);
+  setText(axisLabels.yMax, `+${range}`);
+  setText(gridUnit, `±${range} mm · 每格 10 mm`);
+  tabCal.textContent = `${gridLabel()} 校正`;
+  tabVal.textContent = `${valLabel()} 驗證`;
+}
+
+function firstKey(isVal) {
+  return isVal ? cellKey(VAL_X[0], VAL_Y[0]) : cellKey(GRID_X[0], GRID_Y[0]);
+}
+
+async function fetchLayout(size, halfRange) {
+  return hostRequest(`calibrations/layout?size=${encodeURIComponent(size)}&halfRange=${encodeURIComponent(halfRange)}`);
+}
 
 function emptyValCells() {
   const map = new Map();
@@ -229,6 +272,7 @@ function buildCsvClient(background, cells, valBackground, valCells, valCleared) 
 }
 
 function applyDetailToStudio(detailData) {
+  if (detailData.grid) setGrid(detailData.grid);
   studioState.mode = 'edit';
   studioState.profileId = detailData.id;
   studioState.editable = Boolean(detailData.editable);
@@ -266,13 +310,37 @@ function applyDetailToStudio(detailData) {
       errorMm: pt.errorMm ?? null,
     });
   }
+  if (!studioState.cells.has(studioState.selectedKey)) studioState.selectedKey = firstKey(false);
+  if (!studioState.valCells.has(studioState.selectedValKey)) studioState.selectedValKey = firstKey(true);
   studioState.dirty = false;
   studioName.value = detailData.name;
   if (studioProfileSelect.value !== detailData.id) studioProfileSelect.value = detailData.id;
   renderStudio();
 }
 
-function initNewStudio() {
+function resetNewCells() {
+  studioState.cells = new Map();
+  for (const cy of GRID_Y) {
+    for (const cx of GRID_X) {
+      studioState.cells.set(cellKey(cx, cy), {x: cx, y: cy, raw: [0, 0, 0], recorded: false, edited: false});
+    }
+  }
+  studioState.valCells = emptyValCells();
+  studioState.selectedKey = firstKey(false);
+  studioState.selectedValKey = firstKey(true);
+  studioState.validation = null;
+}
+
+async function applyNewGridSettings() {
+  const size = Number(gridSizeSelect.value);
+  const halfRange = Number(gridHalfRange.value);
+  setGrid(await fetchLayout(size, halfRange));
+  resetNewCells();
+  setStudioMessage(`移開磁鐵實測背景後，點選網格圓點依序錄製 ${calCount()} 點。`);
+  renderStudio();
+}
+
+async function initNewStudio() {
   studioState.mode = 'new';
   studioState.tab = 'cal';
   studioState.profileId = null;
@@ -286,25 +354,9 @@ function initNewStudio() {
   studioState.valCleared = false;
   studioState.validation = null;
   studioState.csv = '';
-  studioState.cells = new Map();
-  for (const cy of GRID_Y) {
-    for (const cx of GRID_X) {
-      studioState.cells.set(cellKey(cx, cy), {
-        x: cx,
-        y: cy,
-        raw: [0, 0, 0],
-        recorded: false,
-        edited: false,
-      });
-    }
-  }
-  studioState.valCells = emptyValCells();
-  studioState.selectedKey = cellKey(-30, 30);
-  studioState.selectedValKey = cellKey(-22.5, 22.5);
   studioState.dirty = false;
   studioName.value = '';
-  setStudioMessage('移開磁鐵實測背景後，點選網格圓點依序錄製 25 點。');
-  renderStudio();
+  await applyNewGridSettings();
 }
 
 async function loadStudioProfile(profileId) {
@@ -318,8 +370,8 @@ async function loadStudioProfile(profileId) {
 }
 
 function toSvgPct(val, invert = false) {
-  const clamped = Math.max(-33, Math.min(33, val));
-  return invert ? (30 - clamped) * 100 / 60 : (clamped + 30) * 100 / 60;
+  const clamped = Math.max(-range * 1.1, Math.min(range * 1.1, val));
+  return invert ? (range - clamped) * 100 / (2 * range) : (clamped + range) * 100 / (2 * range);
 }
 
 function renderPlotOverlay() {
@@ -346,8 +398,8 @@ function renderPlotOverlay() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'plot-node';
-      btn.style.left = `${(cx + 30) * 100 / 60}%`;
-      btn.style.top = `${(30 - cy) * 100 / 60}%`;
+      btn.style.left = `${toSvgPct(cx)}%`;
+      btn.style.top = `${toSvgPct(cy, true)}%`;
       btn.dataset.key = key;
       btn.dataset.selected = String(key === activeKey);
       btn.dataset.recorded = String(Boolean(cell?.recorded));
@@ -444,23 +496,29 @@ function renderStudio() {
 
   const isNew = studioState.mode === 'new';
   const isVal = studioState.tab === 'val';
-  setText(modeNewBtn, isNew ? '返回現有' : '新建 5×5');
+  setText(modeNewBtn, isNew ? '返回現有' : '新建網格');
   studioProfileSelect.disabled = isNew || studioBusy;
 
   const recordedCount = Array.from(studioState.cells.values()).filter(c => c.recorded).length;
   const valRecordedCount = Array.from(studioState.valCells.values()).filter(c => c.recorded).length;
-  setText(studioProgress, isVal ? `(${valRecordedCount}/16)` : `(${recordedCount}/25)`);
+  setText(studioProgress, isVal ? `(${valRecordedCount}/${valCount()})` : `(${recordedCount}/${calCount()})`);
+  gridConfig.hidden = !isNew;
+  // The grid can change until the first point is recorded.
+  const gridLocked = studioBusy || recordedCount > 0 || valRecordedCount > 0;
+  gridSizeSelect.disabled = gridLocked;
+  gridHalfRange.disabled = gridLocked;
+  setText(gridSpacing, `間距 ${grid.spacing} mm`);
   clearValBtn.hidden = !isVal || (valRecordedCount === 0 && !studioState.valBgRecorded);
 
   studioSaveBtn.textContent = isNew
-    ? `建立 (${recordedCount}/25)`
+    ? `建立 (${recordedCount}/${calCount()})`
     : studioState.editable
       ? '儲存變更'
       : '另存新檔';
 
   updateCaptureAvailability();
-  studioSaveBtn.disabled = studioBusy || (isNew && (recordedCount < 25 || !studioState.bgRecorded));
-  studioExportBtn.disabled = studioBusy || (isNew && recordedCount < 25);
+  studioSaveBtn.disabled = studioBusy || (isNew && (recordedCount < calCount() || !studioState.bgRecorded));
+  studioExportBtn.disabled = studioBusy || (isNew && recordedCount < calCount());
   studioDeleteBtn.hidden = isNew || !studioState.editable;
   studioDeleteBtn.disabled = studioBusy;
 
@@ -481,7 +539,7 @@ function renderStudio() {
   useBg2Btn.hidden = !(!isNew && !isVal && studioState.editable && Boolean(p2) && bg2Diff >= 200);
 
   if (v) {
-    let text = `4×4 驗證 (${v.count} 點) · 中位 ${v.medianMm} mm · P90 ${v.p90Mm} mm · 最大 ${v.maxMm} mm`;
+    let text = `${valLabel()} 驗證 (${v.count} 點) · 中位 ${v.medianMm} mm · P90 ${v.p90Mm} mm · 最大 ${v.maxMm} mm`;
     let warn = v.medianMm > 5 || v.p90Mm > 10;
     if (v.flippedMedianMm < v.medianMm * 0.5 && v.flippedMedianMm < 10) {
       text += ` · 翻正後 ${v.flippedMedianMm} mm`;
@@ -552,7 +610,7 @@ async function evaluateValidationLive() {
   const mySeq = ++evalSeq;
   const calList = Array.from(studioState.cells.values());
   const valRecorded = Array.from(studioState.valCells.values()).filter(c => c.recorded);
-  if (calList.filter(c => c.recorded).length < 25 || valRecorded.length === 0) {
+  if (calList.filter(c => c.recorded).length < calCount() || valRecorded.length === 0) {
     studioState.validation = null;
     for (const c of studioState.valCells.values()) {
       c.estX = null;
@@ -696,9 +754,20 @@ modeNewBtn.onclick = () => {
     setStudioMessage('');
     void loadStudioProfile(pad.snapshot?.profileId || 'default');
   } else {
-    initNewStudio();
+    void initNewStudio().catch(error => setStudioMessage(error.message, true));
   }
 };
+
+for (let size = 3; size <= 12; size++) gridSizeSelect.add(new Option(`${size} × ${size}`, String(size)));
+gridSizeSelect.value = String(DEFAULT_NEW_GRID_SIZE);
+gridSizeSelect.addEventListener('change', () => void applyNewGridSettings().catch(error => setStudioMessage(error.message, true)));
+gridHalfRange.addEventListener('change', () => {
+  const value = Number(gridHalfRange.value);
+  if (!Number.isFinite(value) || value < 1 || value > 100) {
+    gridHalfRange.value = String(PLAY_HALF_RANGE_MM);
+  }
+  void applyNewGridSettings().catch(error => setStudioMessage(error.message, true));
+});
 
 clearValBtn.onclick = () => {
   studioState.valCells = emptyValCells();
@@ -707,7 +776,7 @@ clearValBtn.onclick = () => {
   studioState.validation = null;
   studioState.valCleared = true;
   studioState.dirty = true;
-  setStudioMessage('已清空 4×4 驗證（按「儲存變更」套用）。');
+  setStudioMessage('已清空驗證點（按「儲存變更」套用）。');
   renderStudio();
 };
 
@@ -823,7 +892,7 @@ studioSaveBtn.onclick = () => {
 };
 
 studioExportBtn.onclick = () => {
-  const name = (studioName.value.trim() || 'magpad-5x5').replace(/[\\/:*?"<>|]/g, '_');
+  const name = (studioName.value.trim() || `magpad-${GRID_X.length}x${GRID_Y.length}`).replace(/[\\/:*?"<>|]/g, '_');
   const csvText = (!studioState.dirty && studioState.csv)
     ? studioState.csv
     : buildCsvClient(
@@ -933,7 +1002,7 @@ profileForm.addEventListener('submit', event => {
   event.preventDefault();
   void profileAction(async () => {
     const file = profileFile.files[0];
-    if (!file) throw new Error('請選擇 5×5 校正 CSV。');
+    if (!file) throw new Error('請選擇校正 CSV。');
     if (file.size > 262144) throw new Error('請選擇小於 256 KB 的校正 CSV。');
     const profile = await hostRequest('calibrations', {name: profileName.value, csv: await file.text()});
     profileForm.reset();
@@ -956,8 +1025,8 @@ function renderProfiles() {
   if (!profileBusy) profileFlipped.checked = Boolean(pad.snapshot.profileFlipped);
   const mode = pad.snapshot.firmwareMode;
   setText(calibrationMode,
-    !pad.port ? '尚未連接 MagPad，可先預覽、管理或編輯 5×5 與 4×4 校正檔。' :
-    mode === 'unified' ? '已連上整合韌體，遊玩與 5×5／4×4 錄製共用。' :
+    !pad.port ? '尚未連接 MagPad，可先預覽、管理或編輯校正與驗證點。' :
+    mode === 'unified' ? '已連上整合韌體，遊玩與校正錄製共用。' :
     mode === 'raw' ? '已連上原始磁場 USB，切換後立即使用所選校正檔。' :
     mode === 'live' ? '目前為舊版 Live 韌體，改用整合韌體可同時切換與錄製。' :
       '等待手把回傳韌體資訊。');
@@ -1061,6 +1130,30 @@ function renderFieldMonitor(now) {
   setText(fieldStatus, message);
 }
 
+const SOURCE_TEXT = {builtin: '韌體內建', saved: '已存入快閃記憶體', ram: '未存檔'};
+
+function renderBoardInfo(now) {
+  const snap = pad.snapshot;
+  const where = pad.port ? snap.calibrationOn : null;
+  computeLocation.hidden = !where;
+  if (where) {
+    const board = snap.boardCalibration;
+    const text = where === 'board'
+      ? `定位運算：STM32${board ? `（${board.size}×${board.size}，${SOURCE_TEXT[board.source] ?? board.source}）` : ''}`
+      : where === 'syncing' ? '定位運算：電腦（正在上傳校正檔到板子…）'
+      : board ? '定位運算：電腦（板子未接受此校正檔）'
+      : snap.firmwareMode === 'raw' ? '定位運算：電腦（原始磁場韌體）' : '定位運算：電腦（韌體不支援上傳校正）';
+    setText(computeLocation, text);
+    computeLocation.dataset.tone = where === 'board' ? '' : 'warn';
+  }
+  const lift = pad.receiving(now) ? snap.lift : null;
+  liftReading.hidden = lift === null || lift === undefined;
+  if (!liftReading.hidden) {
+    setText(liftReading, `離板指標 ${lift.toFixed(2)} · 抬起門檻 ${snap.liftThreshold.toFixed(2)}${snap.lifted ? ' · 已抬起' : ''}`);
+    liftReading.dataset.tone = snap.lifted ? 'warn' : '';
+  }
+}
+
 function render(now) {
   const [tone, label, message] = connectionStatus(now);
   const tracking = pad.tracking(now);
@@ -1079,6 +1172,8 @@ function render(now) {
   renderTrail(now, position);
 
   marker.hidden = !tracking;
+  marker.dataset.lifted = String(Boolean(lobby && pad.snapshot.lifted));
+  if (lobby) renderBoardInfo(now);
   if (position) {
     marker.style.left = `${plotCoordinate(position.x)}%`;
     marker.style.top = `${plotCoordinate(-position.y)}%`;

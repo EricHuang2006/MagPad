@@ -7,8 +7,9 @@
 #include "board.h"
 #endif
 
-typedef struct { Field field; Position knn, mesh; } Sample;
+typedef struct { Field field; Position knn, mesh; float residual; } Sample;
 #include "samples.h"
+#include "tables.h"
 enum { SAMPLE_COUNT = sizeof(samples) / sizeof(samples[0]) };
 
 #ifndef HOST_VERIFY
@@ -19,7 +20,9 @@ static int compare_cycles(const void *a, const void *b) {
 }
 #endif
 
-static unsigned replay(const char *name, Position (*estimate)(Field), int mesh) {
+static Calibration calibration;
+
+static unsigned replay(const char *name, Estimate (*estimate)(const Calibration *, Field), int mesh) {
     unsigned mismatches = 0;
     float largest = 0;
     for (unsigned i = 0; i < SAMPLE_COUNT; ++i) {
@@ -27,13 +30,15 @@ static unsigned replay(const char *name, Position (*estimate)(Field), int mesh) 
 #ifndef HOST_VERIFY
         uint32_t start = DWT->CYCCNT;
 #endif
-        Position result = estimate(field);
+        Estimate result = estimate(&calibration, field);
 #ifndef HOST_VERIFY
         cycles[i] = DWT->CYCCNT - start;
 #endif
         Position expected = mesh ? samples[i].mesh : samples[i].knn;
-        float error = hypotf(result.x-expected.x, result.y-expected.y);
+        float error = hypotf(result.xy.x-expected.x, result.xy.y-expected.y);
         if (!(error <= 0.01f)) ++mismatches;
+        if (mesh && !(fabsf(result.residual - samples[i].residual) <= 0.05f + 1e-4f*samples[i].residual))
+            ++mismatches;
         largest = fmaxf(error, largest);
     }
     char line[180];
@@ -53,6 +58,12 @@ static unsigned replay(const char *name, Position (*estimate)(Field), int mesh) 
 }
 
 int main(void) {
+    if (calibration_load(&calibration, builtin_calibration, sizeof builtin_calibration) != CAL_OK) {
+#ifdef HOST_VERIFY
+        puts("built-in calibration did not load");
+        return 1;
+#endif
+    }
 #ifndef HOST_VERIFY
     board_init();
     uint32_t before = DWT->CYCCNT;

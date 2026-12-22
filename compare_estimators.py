@@ -1,4 +1,4 @@
-"""Compare mesh and KNN position errors on a recorded MagPad 5x5 capture."""
+"""Compare mesh and KNN position errors on a recorded MagPad N×N capture."""
 
 import argparse
 import csv
@@ -7,7 +7,7 @@ import statistics
 from collections import defaultdict
 
 from grid_check import SAMPLES, mean_field, position_estimator
-from calibration_data import load_calibration
+from calibration_data import Grid, load_calibration, mm
 
 
 def validation_fields(path):
@@ -23,7 +23,7 @@ def validation_fields(path):
             if label == "background":
                 backgrounds[trial].append(field)
             else:
-                point = (float(row["x_mm"]), float(row["y_mm"]))
+                point = (mm(row["x_mm"]), mm(row["y_mm"]))
                 placements[trial, point].append(field)
 
     for (trial, point), samples in placements.items():
@@ -51,7 +51,7 @@ def compare(title, references, placements):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("capture", help="CSV from grid_check.py --grid 5")
+    parser.add_argument("capture", help="CSV from grid_check.py --grid N or the Arcade workbench")
     args = parser.parse_args()
     try:
         full = load_calibration(args.capture)
@@ -60,7 +60,9 @@ def main():
             raise ValueError("Validation includes a calibration mark")
         compare("Recorded cell centers", full, validation)
 
-        coarse_axis = {-30, 0, 30}
+        # A 3×3 subset: both ends of the axis and the mark nearest the middle.
+        axis = Grid.from_points(full).axis
+        coarse_axis = {axis[0], axis[len(axis) // 2], axis[-1]}
         coarse = {p: v for p, v in full.items() if all(c in coarse_axis for c in p)}
         withheld = [(p, v) for p, v in full.items() if p not in coarse]
         compare("Withheld grid marks (same calibration pass)", coarse, withheld)

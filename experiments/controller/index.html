@@ -63,7 +63,7 @@
       <div class="stage-canvas">
         <div class="plot-shell">
           <div class="axis-y" aria-hidden="true">
-            <span class="axis-name">Y ↑</span><span>+30</span><span>0</span><span>−30</span>
+            <span class="axis-name">Y ↑</span><span id="axis-y-max">+30</span><span>0</span><span id="axis-y-min">−30</span>
           </div>
           <div class="plot">
             <svg class="plot-trail" viewBox="0 0 100 100" aria-hidden="true">
@@ -74,7 +74,7 @@
             <span id="marker" hidden></span>
           </div>
           <div class="axis-x" aria-hidden="true">
-            <span>−30</span><span>0</span><span>+30</span><span class="axis-name">X →</span>
+            <span id="axis-x-min">−30</span><span>0</span><span id="axis-x-max">+30</span><span class="axis-name">X →</span>
           </div>
         </div>
         <section class="field-monitor" aria-labelledby="field-title">
@@ -117,6 +117,8 @@
             <div><dt>X 軸</dt><dd><span id="x">—</span> <small>mm</small></dd></div>
             <div><dt>Y 軸</dt><dd><span id="y">—</span> <small>mm</small></dd></div>
           </dl>
+          <p id="compute-location" class="mono-note readout-note" hidden></p>
+          <p id="lift-reading" class="mono-note readout-note" hidden></p>
         </section>
 
         <section id="calibration-panel" class="insp-section calibration-panel" aria-labelledby="calibration-title" hidden>
@@ -132,7 +134,7 @@
           </label>
           <small id="calibration-flipped-help">磁鐵用相反的一面朝向板子時啟用。</small>
           <details>
-            <summary>匯入 5×5 校正 CSV</summary>
+            <summary>匯入校正 CSV</summary>
             <form id="calibration-form">
               <label for="calibration-name">名稱</label>
               <input id="calibration-name" type="text" placeholder="例如 大磁鐵 A 高度" maxlength="50" required>
@@ -167,9 +169,14 @@
         <section class="insp-section">
           <div class="insp-head">
             <h2>目前校正檔</h2>
-            <button id="mode-new" type="button" class="link-btn">新建 5×5</button>
+            <button id="mode-new" type="button" class="link-btn">新建網格</button>
           </div>
           <select id="studio-profile-select" aria-label="切換編輯校正檔"></select>
+          <div id="grid-config" class="grid-config" hidden>
+            <label>每邊點數<select id="grid-size" autocomplete="off"></select></label>
+            <label>範圍 ±<input id="grid-half-range" type="number" min="1" max="100" step="0.5" value="30" autocomplete="off"> mm</label>
+            <span id="grid-spacing" class="mono-note"></span>
+          </div>
         </section>
 
         <section class="insp-section">

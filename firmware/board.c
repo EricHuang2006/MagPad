@@ -7,6 +7,10 @@ extern void xPortSysTickHandler(void);
 #include <string.h>
 
 static UART_HandleTypeDef serial;
+// Received bytes wait here so a calibration upload is not lost while Comms is busy.
+enum { RX_BYTES = 2048 };
+static volatile uint8_t rx_buffer[RX_BYTES];
+static volatile uint16_t rx_head, rx_tail;
 
 void SysTick_Handler(void) {
     HAL_IncTick();
@@ -52,13 +56,33 @@ void board_init(void) {
     serial.Init.OverSampling = UART_OVERSAMPLING_16;
     BSP_COM_Init(COM1, &serial);
 
+    HAL_NVIC_SetPriority(DISCOVERY_COM1_IRQn, 7, 0);
+    HAL_NVIC_EnableIRQ(DISCOVERY_COM1_IRQn);
+    __HAL_UART_ENABLE_IT(&serial, UART_IT_RXNE);
+
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CYCCNT = 0;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 }
 
+void USART1_IRQHandler(void) {
+    USART_TypeDef *uart = serial.Instance;
+    uint32_t status = uart->ISR;
+    if (status & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE))
+        uart->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF;
+    if (status & USART_ISR_RXNE) {
+        uint8_t byte = (uint8_t)uart->RDR;
+        uint16_t next = (uint16_t)((rx_head + 1) % RX_BYTES);
+        if (next != rx_tail) {
+            rx_buffer[rx_head] = byte;
+            rx_head = next;
+        }
+    }
+}
+
 int board_getchar(void) {
-    if (__HAL_UART_GET_FLAG(&serial, UART_FLAG_ORE)) __HAL_UART_CLEAR_OREFLAG(&serial);
-    if (!__HAL_UART_GET_FLAG(&serial, UART_FLAG_RXNE)) return -1;
-    return serial.Instance->RDR & 0xff;
+    if (rx_tail == rx_head) return -1;
+    uint8_t byte = rx_buffer[rx_tail];
+    rx_tail = (uint16_t)((rx_tail + 1) % RX_BYTES);
+    return byte;
 }

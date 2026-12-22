@@ -1,5 +1,11 @@
 #include "board.h"
 #include "tracker.h"
+#ifndef RAW_TRACE
+#include "link.h"
+#include "storage.h"
+#include "tables.h"
+#include <string.h>
+#endif
 #include "stm32l475e_iot01_magneto.h"
 #include "cmsis_os2.h"
 #include <math.h>
@@ -21,6 +27,58 @@ static volatile uint32_t acquisition_faults, raw_drops;
 #ifndef RAW_TRACE
 static osMessageQueueId_t estimated_queue, filtered_queue;
 static volatile uint32_t estimate_drops, filter_drops;
+
+// Estimate owns the active calibration. Comms hands it a new blob through pending_* and
+// learns the outcome from applied_*; the sequence numbers say which request is which.
+enum Source { BUILTIN, SAVED, UNSAVED };
+enum Outcome { OUTCOME_OK, OUTCOME_FRAME, OUTCOME_INVALID, OUTCOME_BUSY, OUTCOME_FLASH };
+static Calibration calibration;
+static uint8_t active_blob[CAL_MAX_BLOB], pending_blob[CAL_MAX_BLOB];
+static size_t active_length, pending_length;
+static volatile uint32_t pending_seq, applied_seq;
+static volatile int applied_result;
+static volatile uint32_t active_crc;
+static volatile uint8_t active_size;
+static enum Source boot_source;
+static void fatal(const char *why);
+
+static void publish_calibration(void) {
+    active_crc = calibration.crc;
+    active_size = (uint8_t)calibration.size;
+}
+
+static void load_boot_calibration(void) {
+    size_t length = 0;
+    const uint8_t *saved = storage_load(&length);
+    if (saved && calibration_load(&calibration, saved, length) == CAL_OK) {
+        memcpy(active_blob, saved, length);
+        active_length = length;
+        boot_source = SAVED;
+    } else {
+        if (calibration_load(&calibration, builtin_calibration, sizeof builtin_calibration) != CAL_OK)
+            fatal("ERROR built-in calibration\r\n");
+        memcpy(active_blob, builtin_calibration, sizeof builtin_calibration);
+        active_length = sizeof builtin_calibration;
+        boot_source = BUILTIN;
+    }
+    publish_calibration();
+}
+
+static void apply_pending_calibration(void) {
+    uint32_t seq = pending_seq;
+    __DMB();
+    int result = calibration_load(&calibration, pending_blob, pending_length);
+    if (result == CAL_OK) {
+        memcpy(active_blob, pending_blob, pending_length);
+        active_length = pending_length;
+    } else {
+        calibration_load(&calibration, active_blob, active_length);
+    }
+    publish_calibration();
+    applied_result = result;
+    __DMB();
+    applied_seq = seq;
+}
 #endif
 
 static void fatal(const char *why) {
@@ -109,8 +167,10 @@ static void estimate(void *argument) {
     for (;;) {
         Reading r;
         osMessageQueueGet(raw_queue, &r, NULL, osWaitForever);
-        Result out = {.seq=r.seq, .tick=r.tick, .start=r.start, .request=r.request, .raw=r.field};
-        tracker_update(&tracker, &out, r.field, r.valid);
+        if (pending_seq != applied_seq) apply_pending_calibration();
+        Result out = {.seq=r.seq, .tick=r.tick, .start=r.start, .request=r.request,
+                      .calibration=calibration.crc, .raw=r.field};
+        tracker_update(&tracker, &calibration, &out, r.field, r.valid);
         if (osMessageQueuePut(estimated_queue, &out, 0, 0) != osOK) ++estimate_drops;
     }
 }
@@ -138,14 +198,112 @@ static int16_t clamp_i16(float value) {
     return (int16_t)v;
 }
 
+typedef struct {
+    enum Source source;
+    enum Outcome outcome;
+    uint32_t counter, handled_seq, next_report;
+    uint8_t flags, kind;
+} Status;
+
+static const char *const source_names[] = {"builtin", "saved", "ram"};
+static const char *const outcome_names[] = {"ok", "frame", "invalid", "busy", "flash"};
+
+// USB: C,version,size,source,crc,result,counter. BLE: the same fields in the status characteristic.
+static void report(const Status *status) {
+    char line[64];
+    uint32_t crc = active_crc;
+    snprintf(line, sizeof line, "C,1,%u,%s,%08lx,%s,%lu\r\n", (unsigned)active_size, source_names[status->source],
+             (unsigned long)crc, outcome_names[status->outcome], (unsigned long)status->counter);
+    board_print(line);
+#ifdef WITH_BLE
+    uint8_t data[12] = {1, active_size, (uint8_t)status->source, (uint8_t)status->outcome};
+    memcpy(data+4, &crc, 4);
+    memcpy(data+8, &status->counter, 4);
+    radio_set_status(data, sizeof data);
+#endif
+}
+
+static void answer(Status *status, enum Outcome outcome) {
+    status->outcome = outcome;
+    ++status->counter;
+    report(status);
+}
+
+static void command(Status *status, const Link *link) {
+    const uint8_t *payload = link_payload(link);
+    if (link->type == LINK_QUERY && link->length == 0) {
+        report(status);
+        return;
+    }
+    if ((link->type == LINK_CALIBRATION && link->length > 1) || (link->type == LINK_RESET && link->length == 0)) {
+        if (pending_seq != applied_seq || status->handled_seq != applied_seq) {
+            answer(status, OUTCOME_BUSY);
+            return;
+        }
+        status->kind = link->type;
+        if (link->type == LINK_CALIBRATION) {
+            status->flags = payload[0];
+            pending_length = link->length - 1u;
+            memcpy(pending_blob, payload + 1, pending_length);
+        } else {
+            pending_length = sizeof builtin_calibration;
+            memcpy(pending_blob, builtin_calibration, pending_length);
+        }
+        __DMB();
+        ++pending_seq;
+        return;
+    }
+    answer(status, OUTCOME_INVALID);
+}
+
+// Called once Estimate has switched maps, so only a calibration that loaded is ever saved.
+static void finish_command(Status *status) {
+    status->handled_seq = applied_seq;
+    __DMB();
+    if (applied_result != CAL_OK) {
+        answer(status, OUTCOME_INVALID);
+        return;
+    }
+    enum Outcome outcome = OUTCOME_OK;
+    if (status->kind == LINK_RESET) {
+        status->source = BUILTIN;
+        if (!storage_erase()) outcome = OUTCOME_FLASH;
+    } else if (status->flags & 1) {
+        status->source = storage_save(pending_blob, pending_length) ? SAVED : UNSAVED;
+        if (status->source != SAVED) outcome = OUTCOME_FLASH;
+    } else {
+        status->source = UNSAVED;
+    }
+    answer(status, outcome);
+}
+
+static void receive(Status *status, Link *link, int byte) {
+    switch (link_feed(link, (uint8_t)byte, HAL_GetTick())) {
+    case LINK_TOKEN: request_background(link->token); break;
+    case LINK_FRAME: command(status, link); break;
+    case LINK_BAD_FRAME: answer(status, OUTCOME_FRAME); break;
+    default: break;
+    }
+}
+
 static void comms(void *argument) {
     (void)argument;
+    static Link usb, ble;
+    Status status = {.source=boot_source, .outcome=OUTCOME_OK};
+    report(&status);
     for (;;) {
-        int byte = board_getchar();
-        if (byte > 0) request_background((uint8_t)byte);
+        for (int byte; (byte = board_getchar()) >= 0;) receive(&status, &usb, byte);
 #ifdef WITH_BLE
-        request_background(radio_poll());
+        radio_poll();
+        for (int byte; (byte = radio_getchar()) >= 0;) receive(&status, &ble, byte);
+#else
+        (void)ble;
 #endif
+        if (status.handled_seq != applied_seq) finish_command(&status);
+        if ((int32_t)(HAL_GetTick() - status.next_report) >= 0) {
+            report(&status);
+            status.next_report = HAL_GetTick() + 1000;
+        }
         Result r;
         if (osMessageQueueGet(filtered_queue, &r, NULL, 2) != osOK || r.request != requested) continue;
         unsigned drops = acquisition_faults + raw_drops + estimate_drops + filter_drops;
@@ -182,6 +340,7 @@ int main(void) {
     estimated_queue = osMessageQueueNew(DEPTH, sizeof(Result), NULL);
     filtered_queue = osMessageQueueNew(DEPTH, sizeof(Result), NULL);
     if (!estimated_queue || !filtered_queue) fatal("ERROR pipeline allocation\r\n");
+    load_boot_calibration();
 #endif
     thread(acquire, "Acquire", osPriorityHigh, 2048);
 #ifndef RAW_TRACE
