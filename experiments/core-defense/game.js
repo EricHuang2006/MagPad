@@ -348,6 +348,7 @@ function sampleTargets(now, dt) {
       }
       return mouseTarget;
     }
+    if (!player.tracking(now)) return undefined;
     const pad = player.controlPosition(now);
     return targetOnField((1 + pad.x / FIELD.padRange) * FIELD.width / 2,
       (1 - pad.y / FIELD.padRange) * FIELD.height / 2);
@@ -369,17 +370,12 @@ function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
   last = now;
   if (mode === 'playing') {
-    const missing = missingInput(roster, now);
-    if (missing) {
-      pause(missing.player + ' 追蹤中斷。重新連線或放回磁鐵後可以繼續。');
-    } else {
-      const targets = sampleTargets(now, dt);
-      dashWithLift(targets, now);
-      accumulator += dt;
-      while (accumulator >= FIELD.step && !run.finished) {
-        step(run, targets);
-        accumulator -= FIELD.step;
-      }
+    const targets = sampleTargets(now, dt);
+    dashWithLift(targets, now);
+    accumulator += dt;
+    while (accumulator >= FIELD.step && !run.finished) {
+      step(run, targets);
+      accumulator -= FIELD.step;
     }
   }
   const events = run.events.splice(0);

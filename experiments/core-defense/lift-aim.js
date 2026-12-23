@@ -9,7 +9,13 @@ export function createLiftAim(driftMs = DRIFT_MS, slide = SLIDE_PX, lateSlide = 
   let trail = null;
   let heading = null;
 
-  return ({x, y}, lifted, now) => {
+  return (target, lifted, now) => {
+    if (!target) {
+      recent.length = 0;
+      trail = heading = null;
+      return null;
+    }
+    const {x, y} = target;
     if (lifted) {
       const from = recent[0];
       const to = recent.findLast(point => Math.hypot(point.x - from.x, point.y - from.y) >= lateSlide);

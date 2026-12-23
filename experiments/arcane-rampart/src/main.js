@@ -506,6 +506,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 
 function sampleAim(now, dt) {
   if (controller.transport !== 'mouse') {
+    if (!controller.tracking(now)) return run.aim;
     const pad = controller.controlPosition(now);
     return aimFromPad(pad.x, pad.y);
   }
@@ -541,18 +542,14 @@ function frame(now) {
   // Meta mode can slow the whole battle, effects and all, to look at a spell closely.
   const speed = meta.active ? meta.speed : 1;
   if (mode === 'playing') {
-    if (untracked(controller, now)) {
-      pause('Tracking was lost. Put the magnet back on the pad or reconnect it, then return.');
-    } else {
-      const aim = sampleAim(now, dt);
-      // The battle slows to a crawl while a great boon is proclaimed, then gathers speed again.
-      accumulator += dt * pace * speed;
-      hush = Math.max(0, hush - dt);
-      // Stop stepping the moment a level is gained so the choice opens on that exact frame.
-      while (accumulator >= FIELD.step && !run.finished && !run.pending) {
-        step(run, aim);
-        accumulator -= FIELD.step;
-      }
+    const aim = sampleAim(now, dt);
+    // The battle slows to a crawl while a great boon is proclaimed, then gathers speed again.
+    accumulator += dt * pace * speed;
+    hush = Math.max(0, hush - dt);
+    // Stop stepping the moment a level is gained so the choice opens on that exact frame.
+    while (accumulator >= FIELD.step && !run.finished && !run.pending) {
+      step(run, aim);
+      accumulator -= FIELD.step;
     }
   }
   const events = run.events.splice(0);

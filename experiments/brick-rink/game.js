@@ -191,18 +191,15 @@ function magnetTarget(player, side, now) {
 function tick(now) {
   const dt=Math.min(.05,Math.max(0,(now-last)/1000)); last=now;
   if (usingPad && !busy && !pad.port) {
-    pause('USB disconnected. Resume with the pointer or reconnect the board.');
     usingPad=false; show('status','USB disconnected. Pointer and arrow keys are ready.');
     destinations[0]={...game.bats[0]};
   }
-  if (usingPad && !pad.tracking(now)) pause('Tracking paused. Restore the magnet signal, then resume.');
-  if (lobby && mode === 'play' && !playersReady(roster, now)) {
-    pause('Player input interrupted. Restore the connection or magnet signal to resume.');
-  }
   if (mode==='play') {
-    if (usingPad) destinations[0] = magnetTarget(pad, 0, now);
+    if (usingPad) destinations[0] = pad.tracking(now) ? magnetTarget(pad, 0, now) : game.bats[0];
     roster?.forEach((player, side) => {
-      if (player.transport !== 'mouse') destinations[side] = magnetTarget(player, side, now);
+      if (player.transport !== 'mouse') {
+        destinations[side] = player.tracking(now) ? magnetTarget(player, side, now) : game.bats[side];
+      }
     });
     const side = mouseSide();
     if (side >= 0 && keys.size) {

@@ -205,13 +205,10 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.max(0,(now-last)/1000); last = now;
   if (!lobby && usingPad && !pad.port && !working) {
-    pause('The board disconnected. Reconnect it or resume using the arrow keys.');
     inputMode(false); status('MagPad disconnected. Mouse and keyboard ready.');
   }
   if (usingPad) {
     el('baseline').disabled = pad.seenToken === null || working;
-    if (!trackable()) pause(driver ? `${driver} lost tracking. Resume after reconnecting, or select New run.` :
-      'Tracking paused. Check the controller status below, then resume.');
     const stale = pad.state === 3 && !pad.tracking(now);
     status(!lobby && stale ? 'Waiting for fresh positions from the board.' : pad.status);
   }
@@ -221,14 +218,15 @@ function frame(now) {
     accumulator += Math.min(dt,.25);
     if (usingPad && liftGesture.update(pad, now)) jump();
     const steering = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
-    const magnet = usingPad ? pad.controlPosition(now) : null;
+    const magnet = usingPad && pad.tracking(now) ? pad.controlPosition(now) : null;
     const throttle = magnet ? magnet.y/30 : mouse?.throttle ?? (Number(keys.has('ArrowUp')) - Number(keys.has('ArrowDown')));
+    // Hold the boat's lane while the controller has no position.
+    const target = usingPad ? (magnet ? reach*magnet.x/30 : run.lateral) : null;
     while (accumulator >= step && phase === 'running') {
       Object.assign(previous,run);
       keyboardX = mouse?.x ?? clamp(keyboardX + steering*14*step,-reach,reach);
-      const target = magnet ? reach*magnet.x/30 : keyboardX;
       const airborne = run.jumps > 0;
-      const result = advance(run,step,target,throttle);
+      const result = advance(run,step,target ?? keyboardX,throttle);
       if (airborne && run.jumps === 0) splash(true);
       accumulator -= step;
       if (result !== 'running') end(result);

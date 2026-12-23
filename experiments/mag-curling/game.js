@@ -551,6 +551,16 @@ function sampleActiveInput(now, dt) {
   }
 
   // MagPad hardware input (isolated to the active thrower only)
+  if (!controller.tracking(now)) {
+    // Clear motion history so the first recovered sample cannot throw or sweep.
+    match.aimHistory.length = 0;
+    match.aimAngle = 0;
+    if (lastPadSweepPos) {
+      lastPadSweepPos = null;
+      sweepTracker = createSweepTracker();
+    }
+    return {input: {}, preview: null};
+  }
   const pad = controller.controlPosition(now);
   const launchTarget = padToLaunchTarget(pad.x, pad.y);
   const sweepCoords = padToSweepCoords(pad.x, pad.y);
@@ -600,47 +610,39 @@ function frame(now) {
 
   if (mode === 'playing') {
     const ownerId = currentTurnOwner(match);
-    const missing = match.phase === 'end-summary'
-      ? null
-      : missingTrackingPlayer(roster, ownerId, now);
+    if (ownerId !== lastOwner || (match.phase === 'dock' && lastPhase !== 'dock')) {
+      resetTurnInput();
+    }
+    lastOwner = ownerId;
+    lastPhase = match.phase;
 
-    if (missing) {
-      pause(`${missing.player} 追蹤中斷。重新連線或放回磁鐵後即可繼續。`);
+    const sampled = sampleActiveInput(now, dt);
+    previewCursor = sampled.preview;
+    accumulator += dt * (match.phase === 'sliding' ? PHYSICS.slideTimeScale : 1);
+    while (accumulator >= PHYSICS.step && mode === 'playing') {
+      stepMatch(match, sampled.input, PHYSICS.step);
+      accumulator -= PHYSICS.step;
+      if (match.phase === 'finished') break;
+    }
+
+    if (match.phase === 'end-summary') {
+      releaseSweepLock();
+      sound.setSweep(0);
+      syncMenu();
+    } else if (match.phase === 'finished') {
+      mode = 'finished';
+      releaseSweepLock();
+      sound.setSweep(0);
+      syncMenu();
+      updateHud(now);
     } else {
-      if (ownerId !== lastOwner || (match.phase === 'dock' && lastPhase !== 'dock')) {
-        resetTurnInput();
-      }
-      lastOwner = ownerId;
-      lastPhase = match.phase;
-
-      const sampled = sampleActiveInput(now, dt);
-      previewCursor = sampled.preview;
-      accumulator += dt * (match.phase === 'sliding' ? PHYSICS.slideTimeScale : 1);
-      while (accumulator >= PHYSICS.step && mode === 'playing') {
-        stepMatch(match, sampled.input, PHYSICS.step);
-        accumulator -= PHYSICS.step;
-        if (match.phase === 'finished') break;
-      }
-
-      if (match.phase === 'end-summary') {
+      if (isHumanSweeping()) {
+        if (!sweepLocked) engageSweepLock(true);
+      } else if (sweepLocked) {
         releaseSweepLock();
-        sound.setSweep(0);
-        syncMenu();
-      } else if (match.phase === 'finished') {
-        mode = 'finished';
-        releaseSweepLock();
-        sound.setSweep(0);
-        syncMenu();
-        updateHud(now);
-      } else {
-        if (isHumanSweeping()) {
-          if (!sweepLocked) engageSweepLock(true);
-        } else if (sweepLocked) {
-          releaseSweepLock();
-        }
-        sound.setSweep(match.phase === 'sliding' ? match.sweepPower : 0);
-        if (!el('overlay').hidden) syncMenu();
       }
+      sound.setSweep(match.phase === 'sliding' ? match.sweepPower : 0);
+      if (!el('overlay').hidden) syncMenu();
     }
   } else {
     if (sweepLocked) releaseSweepLock();

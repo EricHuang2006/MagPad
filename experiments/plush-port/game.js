@@ -136,6 +136,13 @@ if (lobby) installLobbyMenu(lobby, () => mode !== 'playing');
 
 function move(now,dt) {
   if (pad) {
+    if (!pad.tracking(now)) {
+      lift.reset();
+      if (locked) instructions();
+      locked = false;
+      downAt = null;
+      return;
+    }
     if (lift.update(pad,now)) {
       locked = true;
       downAt = null;
@@ -165,7 +172,6 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(.06,(now-last)/1000);
   last = now;
-  if (mode === 'playing' && pad && !pad.tracking(now)) pause('追蹤中斷，放回磁鐵後繼續');
   if (mode === 'playing') {
     if (!grab) move(now,dt);
     accumulator += dt;

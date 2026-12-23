@@ -173,11 +173,10 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(.05, (now-last)/1000);
   last = now;
-  if (phase === 'playing' && pad && !pad.tracking(now)) pause('手把暫時失去追蹤。放回磁鐵或重新連線後繼續。');
   if (phase === 'playing') {
     time = Math.min(roundSeconds,time+dt);
     if (pad) {
-      if (!pad.lifted(now)) {
+      if (pad.tracking(now) && !pad.lifted(now)) {
         const point = pad.controlPosition(now);
         setFloat(normal((point.x+30)/60,water.left,water.right),normal((30-point.y)/60,water.top,water.bottom));
       }
