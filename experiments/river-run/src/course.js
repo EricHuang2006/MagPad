@@ -7,24 +7,35 @@ export const bank = (d, side) => center(d) + side * (11.8 + 0.7 * Math.sin(d / 7
 const jumpDuration = .88;
 const jumpPeak = 2.15;
 const jumpCooldown = .36;
+const gravity = 8 * jumpPeak / jumpDuration ** 2;
+const jumpSpeed = gravity * jumpDuration / 2;
 
 // Fixed gates make timed runs comparable. Every pair leaves a boat-width route.
 const layouts = [[0], [-5, 3], [4], [-2, 6], [-6], [-4, 2], [0, 6], [-6, 1]];
 export const rocks = [];
+// Log jams span the river just above the peak of one jump, so they take a second jump in mid-air.
+export const jams = [];
+export const jamHeight = 2.3;
+const jamRows = [10, 19, 26];
+const jamHalfDepth = 1.5;
 for (let i = 0, d = 34; d < finish - 10; i++, d += 17 + (i % 4)) {
+  if (jamRows.includes(i)) {
+    jams.push({d});
+    continue;
+  }
   for (const [j, offset] of layouts[i % layouts.length].entries()) {
     rocks.push({d, x: center(d) + offset, r: 1.15 + ((i + j) % 3) * 0.13});
   }
 }
 
 export function newRun() {
-  return {d: 0, lateral: 0, speed: 9, time: 0, turn: 0, height: 0, jumpLeft: 0, jumpReadyAt: 0};
+  return {d: 0, lateral: 0, speed: 9, time: 0, turn: 0, height: 0, climb: 0, jumps: 0, jumpReadyAt: 0, hit: null};
 }
 
 export function startJump(run) {
-  if (run.jumpLeft > 0 || run.time < run.jumpReadyAt) return false;
-  run.jumpLeft = jumpDuration;
-  run.jumpReadyAt = run.time + jumpDuration + jumpCooldown;
+  if (run.jumps === 0 ? run.time < run.jumpReadyAt : run.jumps >= 2) return false;
+  run.jumps++;
+  run.climb = jumpSpeed;
   return true;
 }
 
@@ -40,15 +51,27 @@ export function advance(run, dt, lateralTarget, throttle) {
   run.speed += (10 + 6 * clamp(throttle, -1, 1) - run.speed) * (1 - Math.exp(-3 * dt));
   run.d = Math.min(finish, run.d + run.speed * dt);
   run.time += dt;
-  run.jumpLeft = Math.max(0, run.jumpLeft - dt);
-  const air = run.jumpLeft / jumpDuration;
-  run.height = 4 * jumpPeak * air * (1 - air);
+  if (run.jumps) {
+    run.height += run.climb * dt - gravity * dt * dt / 2;
+    run.climb -= gravity * dt;
+    if (run.height <= 0) {
+      run.height = run.climb = run.jumps = 0;
+      run.jumpReadyAt = run.time + jumpCooldown;
+    }
+  }
+  if (run.height < jamHeight && jams.some(jam => Math.abs(run.d - jam.d) < jamHalfDepth)) {
+    run.hit = 'jam';
+    return 'crash';
+  }
   const worldX = center(run.d) + run.lateral;
   for (const rock of rocks) {
     if (Math.abs(run.d - rock.d) > 3 || run.height >= rock.r * .68) continue;
     // Ellipse approximates the longer hull along the direction of travel.
     if (((worldX - rock.x) / (rock.r + 0.65)) ** 2 +
-        ((run.d - rock.d) / (rock.r + 1.35)) ** 2 < 1) return 'crash';
+        ((run.d - rock.d) / (rock.r + 1.35)) ** 2 < 1) {
+      run.hit = 'rock';
+      return 'crash';
+    }
   }
   return run.d >= finish ? 'finish' : 'running';
 }

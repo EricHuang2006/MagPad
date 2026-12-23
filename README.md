@@ -75,7 +75,7 @@ Detection compares each reading with the calibrated surface. The lift reading is
 
 **Brick Rink** takes the first two assigned players in P1, P2, P3 order. With one player assigned, the CPU takes the second side. Move your magnet or mouse to position your striker.
 
-**River Run** uses the controller or mouse that selects **Launch boat**. The same player keeps control if the race is paused and resumed. Move left or right to steer and up or down to control speed. Lift the magnet, click the water, or press Space to jump over rocks. Set the magnet down before jumping again.
+**River Run** uses the controller or mouse that selects **Launch boat**. The same player keeps control if the race is paused and resumed. Move left or right to steer and up or down to control speed. Lift the magnet, click the water, or press Space to jump over rocks. Three log jams block the whole river and are too tall for one jump: set the magnet down and lift it again while the boat is in the air to double jump.
 
 ![River Run gameplay showing the boat dodging rocks and passing under the timber bridge](experiments/river-run/gameplay.gif)
 

@@ -58,7 +58,7 @@ function splash(landing) {
 }
 
 function jump() {
-  if (startJump(run)) splash(false);
+  if (startJump(run) && run.jumps === 1) splash(false);
 }
 
 function launch(player = null) {
@@ -91,7 +91,9 @@ function launch(player = null) {
 
 function end(result) {
   if (result === 'crash') {
-    panel(result,'Ran aground', 'You hit a rock at ' + Math.floor(run.d) + ' m. Steer earlier or pull back to slow down.', 'Try again');
+    const at = Math.floor(run.d) + ' m. ';
+    if (run.hit === 'jam') panel(result,'Ran aground', 'You hit a log jam at ' + at + 'Jump again in mid-air to clear it.', 'Try again');
+    else panel(result,'Ran aground', 'You hit a rock at ' + at + 'Steer earlier or pull back to slow down.', 'Try again');
   } else {
     if (!best || run.time < best) {
       best = run.time;
@@ -112,8 +114,8 @@ function inputMode(board) {
   const input = board ? (pad.transport === 'ble' ? 'MagPad BLE' : 'MagPad USB') : 'Mouse / keyboard';
   el('source').lastChild.textContent = driver ? ` ${driver} · ${input}` : ' ' + input;
   el('mode').textContent = board ? 'Magnet controls' : 'Mouse / keyboard';
-  if (board) el('instructions').textContent = 'Slide to steer · Push forward for speed · Lift the magnet to jump';
-  else el('instructions').textContent = 'Pointer or arrows to steer · Space or click to jump';
+  if (board) el('instructions').textContent = 'Slide to steer · Push forward for speed · Lift to jump, twice to double jump';
+  else el('instructions').textContent = 'Pointer or arrows to steer · Space or click to jump, twice to double jump';
 }
 
 function readyMessage() {
@@ -225,9 +227,9 @@ function frame(now) {
       Object.assign(previous,run);
       keyboardX = mouse?.x ?? clamp(keyboardX + steering*14*step,-reach,reach);
       const target = magnet ? reach*magnet.x/30 : keyboardX;
-      const airborne = run.jumpLeft > 0;
+      const airborne = run.jumps > 0;
       const result = advance(run,step,target,throttle);
-      if (airborne && run.jumpLeft === 0) splash(true);
+      if (airborne && run.jumps === 0) splash(true);
       accumulator -= step;
       if (result !== 'running') end(result);
     }

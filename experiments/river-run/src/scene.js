@@ -1,5 +1,5 @@
 import * as T from '../vendor/three/three.module.min.js';
-import {bank, center, finish, rocks} from './course.js';
+import {bank, center, finish, jams, rocks} from './course.js';
 import {addJumpSplash, addWater, addWake} from './water.js';
 import {addBridge, addLandings, addSkyline, landings} from './scenery.js';
 
@@ -198,6 +198,19 @@ export function createScene(canvas, {orbit = false} = {}) {
   const skyline = addSkyline(scene,rand,orbit);
   addLandings(scene);
   addBridge(scene,finish/2);
+  const logs = [];
+  for (const {d} of jams) {
+    const left = bank(d,-1)-.5, right = bank(d,1)+.5, segment = (right-left)/3;
+    // [height, offset along the river, radius]: three on the water, two above, one on top.
+    for (const [row,[y,z,r]] of [[.32,-.82,.46],[.30,0,.44],[.34,.82,.47],[1.02,-.42,.42],[1.0,.43,.43],[1.68,.02,.42]].entries()) {
+      for (let j=0;j<3;j++) {
+        const wobble = Math.sin(d+row*2.1+j*1.7);
+        logs.push([left+segment*(j+.5),y+wobble*.05,-d+z,segment*1.06,r,r,wobble*.045,
+          [0x8a5f3d,0x77502f,0x9a6f49][(row+j)%3]]);
+      }
+    }
+  }
+  instances(new T.CylinderGeometry(1,1,1,9).rotateZ(Math.PI/2),logs);
   const wake = orbit ? null : addWake(scene);
   const splash = orbit ? null : addJumpSplash(scene,rand);
   let width=0, height=0, aimX=0, followX=0, bankAngle=0, previousD=-1;
