@@ -1,6 +1,8 @@
 import {findHostLobby, installLobbyMenu, PAD_SELECT} from '../shared/host-pad.js';
-import {createRun, remainingEnemies, step, targetOnField} from './arena.js';
+import {createLiftGesture} from '../shared/lift-gesture.js';
+import {createRun, remainingEnemies, requestDash, step, targetOnField} from './arena.js';
 import {CORE, FIELD, GUARD, ROLES} from './config.js';
+import {createLiftAim} from './lift-aim.js';
 import {createPainter} from './paint.js';
 import {createSound} from './sound.js';
 
@@ -51,6 +53,7 @@ let mouseTarget;
 let pauseMessage = '';
 let announcement;
 let accumulator = 0;
+let lifts = [];
 let last = performance.now();
 let nextHud = 0;
 const cards = new Map();
@@ -257,6 +260,7 @@ function enterRun(reset) {
   }
   mode = 'playing';
   accumulator = 0;
+  lifts = roster.map(() => ({gesture: createLiftGesture(), aim: createLiftAim()}));
   last = now;
   keys.clear();
   syncMenu();
@@ -288,6 +292,19 @@ if (lobby) installLobbyMenu(lobby, () => mode !== 'playing');
 window.addEventListener('pointerdown', unlockSound, {once: true});
 window.addEventListener('keydown', unlockSound, {once: true});
 
+function dashWithMouse() {
+  if (mode === 'playing') requestDash(run, roster.findIndex(player => player.transport === 'mouse'));
+}
+
+function dashWithLift(targets, now) {
+  roster.forEach((player, index) => {
+    if (player.transport === 'mouse') return;
+    const {gesture, aim} = lifts[index];
+    const angle = aim(targets[index], player.lifted(now), now);
+    if (gesture.update(player, now)) requestDash(run, index, angle);
+  });
+}
+
 function point(event) {
   if (mode !== 'playing' || !roster.some(player => player.transport === 'mouse')) return;
   const bounds = canvas.getBoundingClientRect();
@@ -298,11 +315,17 @@ canvas.addEventListener('pointermove', point);
 canvas.addEventListener('pointerdown', event => {
   if (event.pointerType === 'touch') canvas.setPointerCapture(event.pointerId);
   point(event);
+  if (event.button === 0) dashWithMouse();
 });
 window.addEventListener('keydown', event => {
   if (event.code === 'Escape') {
     if (mode === 'playing') pause();
     else if (mode === 'paused') enterRun(false);
+    return;
+  }
+  if (event.code === 'Space' && mode === 'playing' && !event.target.closest?.('button')) {
+    event.preventDefault();
+    if (!event.repeat) dashWithMouse();
     return;
   }
   if (mode !== 'playing' || !arrows.has(event.code) || !roster.some(player => player.transport === 'mouse')) return;
@@ -351,6 +374,7 @@ function frame(now) {
       pause(missing.player + ' 追蹤中斷。重新連線或放回磁鐵後可以繼續。');
     } else {
       const targets = sampleTargets(now, dt);
+      dashWithLift(targets, now);
       accumulator += dt;
       while (accumulator >= FIELD.step && !run.finished) {
         step(run, targets);

@@ -9,7 +9,7 @@ export const PLAYER_COLORS = {P1: '#64bdff', P2: '#ff737b', P3: '#62e5a0'};
 export const ROLES = {shield: '盾兵', gunner: '槍手', assassin: '刺客'};
 export const GUNNER = {cooldown: 0.45, muzzle: 25,
   bullet: {speed: 540, radius: 3.5, damage: 1, life: 0.92}};
-export const ASSASSIN = {interval: 1.5, duration: 0.17, speed: 1000, reach: 25, damage: 1, heal: 16};
+export const ASSASSIN = {cooldown: 1.5, buffer: 0.25, duration: 0.17, speed: 1000, reach: 25, damage: 1, heal: 16};
 export const FOOTPRINT = {spacing: 21, life: 1.4};
 export const SHIELD_BASH = {
   damage: 0.5, approachSpeed: 70, closeApproachSpeed: 32, cooldown: 0.4,

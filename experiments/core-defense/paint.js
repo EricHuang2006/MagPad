@@ -293,8 +293,9 @@ function drawGuard(ctx, guard, alpha, time, reducedMotion) {
     for (const side of [-1, 1]) {
       polygon(ctx, [[7, side * 14], [14, side * 19], [24, side * 14], [15, side * 13]], '#eeeacd', base, 1.5);
     }
-    const progress = 1 - guard.abilityIn / ASSASSIN.interval;
-    if (!guard.dash && progress > 0) arc(ctx, 0, 0, 25, 0, TAU * progress, color + 'aa', 1.8);
+    const progress = 1 - guard.abilityIn / ASSASSIN.cooldown;
+    const ready = progress === 1;
+    if (!guard.dash && progress > 0) arc(ctx, 0, 0, 25, 0, TAU * progress, color + (ready ? 'ff' : '80'), ready ? 2.8 : 1.8);
   }
   if (guard.protectedFor > 0) arc(ctx, 0, 0, 21, time * 2, time * 2 + 1.7, color + 'ad', 1.5);
   ctx.restore();

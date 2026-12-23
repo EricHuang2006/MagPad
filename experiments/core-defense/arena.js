@@ -16,7 +16,8 @@ function spawnGuard(guard, index, count) {
   guard.angle = guard.prevAngle = angle;
   guard.vx = guard.vy = guard.walk = 0;
   guard.bashCooldown = 0;
-  guard.abilityIn = guard.role === 'assassin' ? ASSASSIN.interval : 0;
+  guard.abilityIn = 0;
+  guard.dashRequest = null;
   guard.dash = null;
   guard.dashLanding = null;
   guard.stepDistance = 0;
@@ -67,9 +68,19 @@ function leaveFootprints(run, guard, distance) {
   guard.stepSide *= -1;
 }
 
+// A request made just before the cooldown ends waits for it.
+export function requestDash(run, index, angle = null) {
+  const guard = run.guards[index];
+  if (guard?.role !== 'assassin' || guard.hp <= 0) return;
+  guard.dashRequest = {angle, expires: run.time + ASSASSIN.buffer};
+}
+
 function moveDash(run, guard, dt) {
-  if (guard.abilityIn <= EPSILON) {
-    guard.abilityIn += ASSASSIN.interval;
+  if (guard.dashRequest && guard.dashRequest.expires < run.time) guard.dashRequest = null;
+  if (guard.dashRequest && guard.abilityIn <= EPSILON) {
+    guard.angle = guard.dashRequest.angle ?? guard.angle;
+    guard.dashRequest = null;
+    guard.abilityIn = ASSASSIN.cooldown;
     guard.dash = {left: ASSASSIN.duration, x: guard.x, y: guard.y, touched: new Set()};
     effect(run, 'dash', guard.x, guard.y, guard.id);
   }
