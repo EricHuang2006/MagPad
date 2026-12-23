@@ -31,7 +31,17 @@ button { white-space:nowrap }
 }
 canvas { aspect-ratio:12/7 }
 
-#collection { display:flex; flex-wrap:wrap; max-width:132px }
-#collection span { width:32px; height:32px; background:url(toys.png) no-repeat; background-size:300% 200% }
+#collection { display:flex; flex:1; flex-wrap:wrap; container-type:inline-size }
+#collection span {
+  width:min(32px,6.25%); aspect-ratio:1;
+  background:url(toys.png) no-repeat; background-size:300% 200%;
+}
 #collection:empty { display:none }
-@media(max-width:930px) { #collection { display:none } }
+.bar:has(#collection > :nth-child(12)) { padding-block:4px }
+/* Fit all 31 prizes in three rows on narrow screens. */
+@container (width < 352px) {
+  #collection span { width:min(21px,9%) }
+}
+@media(min-width:931px) and (min-height:571px) {
+  #collection:not(:empty) + .controls { max-width:40% }
+}

@@ -29,8 +29,7 @@ function refill() {
 }
 
 function updateScore() {
-  // Show the latest prizes in one row, while the counter includes every win.
-  el('collection').replaceChildren(...won.slice(-4).map(type => {
+  el('collection').replaceChildren(...won.map(type => {
     const icon = document.createElement('span');
     icon.title = names[type];
     icon.style.backgroundPosition = (type%3)*50 + '% ' + Math.floor(type/3)*100 + '%';
