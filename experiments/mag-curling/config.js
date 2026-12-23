@@ -1,26 +1,33 @@
+const sheetLength = 45.72;
+const sheetWidth = 4.75;
+const houseZ = sheetLength / 2 + 17.375;
+const houseHogLine = houseZ - 6.401;
+const launchHogLine = sheetLength - houseHogLine;
+
 export const SHEET = {
-  halfWidth: 2.6,
-  width: 5.2,
-  length: 17.6,
+  halfWidth: sheetWidth / 2,
+  width: sheetWidth,
+  length: sheetLength,
   launch: {
-    minX: -2.05,
-    maxX: 2.05,
-    minZ: 0.55,
-    dockZ: 2.45,
+    minX: -sheetWidth / 2 + 0.55,
+    maxX: sheetWidth / 2 - 0.55,
+    minZ: launchHogLine - 2.65,
+    dockZ: launchHogLine - 0.75,
     restX: 0,
-    restZ: 1.45,
-    hogLine: 3.2,
-    maxReachZ: 4.2,
+    restZ: launchHogLine - 1.75,
+    hogLine: launchHogLine,
+    maxReachZ: launchHogLine + 1,
   },
   house: {
     x: 0,
-    z: 14.2,
-    outerRadius: 2.0,
-    midRadius: 1.38,
-    innerRadius: 0.76,
-    buttonRadius: 0.22,
+    z: houseZ,
+    outerRadius: 1.829,
+    midRadius: 1.219,
+    innerRadius: 0.61,
+    buttonRadius: 0.152,
   },
-  backLine: 16.6,
+  houseHogLine,
+  backLine: houseZ + 1.829,
   padRange: 30,
 };
 
@@ -38,15 +45,19 @@ export const PHYSICS = {
   slideTimeScale: 0.78,
   baseDecel: 0.78,
   sweepFrictionMin: 0.42,
-  sweepCurlAccel: 0.95,
+  sweepCurlAccel: 0.36,
   minTriggerVz: 1.25,
-  launchGain: 0.52,
-  launchBase: 2.15,
-  minSpeed: 2.1,
-  maxSpeed: 6.6,
-  maxAngle: 0.28, // ~16 degrees
+  launchGain: 0.82,
+  launchBase: 3.35,
+  minSpeed: 3.2,
+  maxSpeed: 10.2,
+  maxAngle: 0.15,
   sweepGrace: 0.22,
   historyWindow: 0.14,
+  aimWindow: 0.34,
+  aimIgnoreTail: 0.04,
+  aimMinForward: 0.32,
+  aimDeadzone: 0.008,
 };
 
 export const SWEEP = {

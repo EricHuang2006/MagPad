@@ -15,6 +15,7 @@ const FULL_SCALE_MG = 4000;
 const HIGH_BG_MG = 1000;
 const TRAIL_SAMPLE_MS = 30;
 const TRAIL_MIN_MOVEMENT_MM = 0.1;
+const SOURCE_TEXT = {builtin: '韌體內建', saved: '已存入快閃記憶體', ram: '未存檔'};
 
 const lobby = await findHostLobby();
 let pad = lobby ? (lobby.players.find(player => player.port) ?? lobby.players[0]) : new MagPad();
@@ -26,7 +27,7 @@ const states = [
   ['idle', '未偵測到磁鐵', '背景已備妥。將磁鐵放回校正區內。'],
   ['live', '追蹤中', ''],
   ['error', '感測器錯誤', '請檢查板子上的磁力計。'],
-  ['wait', '磁鐵已抬起', '游標停在抬起前的位置。把磁鐵放回板面即可繼續。'],
+  ['wait', '磁鐵已抬起', '游標停在原位。放回板面即可繼續。'],
 ];
 
 const el = id => document.getElementById(id);
@@ -952,7 +953,7 @@ if (lobby) {
       renderStudio();
     }
   };
-  el('controller-usage').textContent = '在 Arcade 首頁管理 USB 或 BLE 連線。測量背景前請先移開磁鐵。';
+  el('controller-usage').textContent = '在大廳管理 USB／BLE。測量背景前先移開磁鐵。';
   installLobbyMenu(lobby);
   void profileAction(async () => {
     await refreshProfileDropdown(pad.snapshot?.profileId || 'default');
@@ -1130,12 +1131,11 @@ function renderFieldMonitor(now) {
   setText(fieldStatus, message);
 }
 
-const SOURCE_TEXT = {builtin: '韌體內建', saved: '已存入快閃記憶體', ram: '未存檔'};
-
 function renderBoardInfo(now) {
   const snap = pad.snapshot;
   const where = pad.port ? snap.calibrationOn : null;
   computeLocation.hidden = !where;
+  liftReading.hidden = !where;
   if (where) {
     const board = snap.boardCalibration;
     const text = where === 'board'
@@ -1145,12 +1145,10 @@ function renderBoardInfo(now) {
       : snap.firmwareMode === 'raw' ? '定位運算：電腦（原始磁場韌體）' : '定位運算：電腦（韌體不支援上傳校正）';
     setText(computeLocation, text);
     computeLocation.dataset.tone = where === 'board' ? '' : 'warn';
-  }
-  const lift = pad.receiving(now) ? snap.lift : null;
-  liftReading.hidden = lift === null || lift === undefined;
-  if (!liftReading.hidden) {
-    setText(liftReading, `離板指標 ${lift.toFixed(2)} · 抬起門檻 ${snap.liftThreshold.toFixed(2)}${snap.lifted ? ' · 已抬起' : ''}`);
-    liftReading.dataset.tone = snap.lifted ? 'warn' : '';
+    const lift = pad.receiving(now) ? snap.lift : null;
+    const hasLift = Number.isFinite(lift);
+    setText(liftReading, hasLift ? `離板指標 ${lift.toFixed(2)} · 抬起門檻 ${snap.liftThreshold.toFixed(2)}` : '');
+    liftReading.dataset.tone = hasLift && snap.lifted ? 'warn' : '';
   }
 }
 

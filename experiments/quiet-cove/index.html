@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172f31">
+  <title>Quiet Cove · MagPad Arcade</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../shared/host-pad.css">
+  <link rel="stylesheet" href="../shared/game-viewport.css">
+  <link rel="stylesheet" href="cove.css">
+</head>
+<body>
+<main class="game-viewport">
+  <header class="toolbar">
+    <div class="brand"><a href="../" data-pad-menu>← 遊戲大廳</a><h1 lang="en">Quiet Cove</h1></div>
+    <div class="readout"><span>漁獲 <strong id="caught">0</strong></span><span>剩餘 <strong id="clock">60</strong> 秒</span></div>
+    <button id="pause" type="button" disabled>暫停</button>
+  </header>
+  <div class="game-frame fit-playfield">
+    <section class="playfield" aria-label="釣魚池">
+      <canvas id="pond" width="960" height="540" aria-label="移動浮標靠近魚影，等浮標沉下再揚竿"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="panel">
+          <h2 id="title">池畔釣魚</h2>
+          <p id="summary">把浮標移到魚影附近。等牠咬鉤、浮標沉下再揚竿。</p>
+          <button class="primary" type="button" id="play" data-pad-menu data-pad-select>開始釣魚</button>
+          <button type="button" id="restart" data-pad-menu hidden>重開</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <footer>
+    <p id="hint" role="status">移動滑鼠或方向鍵調整浮標 · 左鍵或空白鍵揚竿</p>
+  </footer>
+</main>
+<script type="module" src="game.js"></script>
+</body>
+</html>

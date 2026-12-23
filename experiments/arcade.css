@@ -134,19 +134,6 @@ h1 {
 }
 
 .game-cover { position: relative; display: block; }
-.game-cover:has(.game-status) img { filter: brightness(.4); }
-
-.game-status {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 3px 7px;
-  border-radius: 3px;
-  background: #101718;
-  color: #fff3de;
-  font-size: .75rem;
-  font-weight: 700;
-}
 
 .game img {
   display: block;

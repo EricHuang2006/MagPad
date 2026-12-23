@@ -1,7 +1,8 @@
-import {advance, clamp, finish, newRun, reach} from './course.js';
+import {advance, center, clamp, finish, newRun, reach, startJump} from './course.js';
 import {createScene} from './scene.js';
 import {MagPad} from './magpad.js';
 import {findHostLobby, installLobbyMenu, PAD_SELECT} from '../../shared/host-pad.js';
+import {createLiftGesture} from '../../shared/lift-gesture.js';
 
 const el = id => document.getElementById(id);
 const river = el('river');
@@ -11,6 +12,8 @@ const lobby = await findHostLobby();
 let pad = lobby ? null : new MagPad();
 let driver = null;
 const keys = new Set();
+const liftGesture = createLiftGesture();
+const splashes = [];
 let run = newRun(), phase = 'ready', keyboardX = 0, usingPad = false, working = false;
 let mouse = null;
 const step = 1/120;
@@ -46,7 +49,16 @@ function panel(next, title, message, action) {
 
 function pause(message = 'Resume when you’re ready to head downstream.') {
   keys.clear();
+  liftGesture.reset();
   if (phase === 'running') panel('paused','Run paused',message,'Resume');
+}
+
+function splash(landing) {
+  splashes.push({x: center(run.d) + run.lateral, d: run.d, landing});
+}
+
+function jump() {
+  if (startJump(run)) splash(false);
 }
 
 function launch(player = null) {
@@ -69,6 +81,7 @@ function launch(player = null) {
   mouse = null;
   Object.assign(previous,run); accumulator = 0; last = performance.now();
   keys.clear();
+  liftGesture.reset();
   phase = 'running'; nextHud = 0;
   river.setAttribute('data-playing', '');
   launchButton.blur();
@@ -99,8 +112,8 @@ function inputMode(board) {
   const input = board ? (pad.transport === 'ble' ? 'MagPad BLE' : 'MagPad USB') : 'Mouse / keyboard';
   el('source').lastChild.textContent = driver ? ` ${driver} · ${input}` : ' ' + input;
   el('mode').textContent = board ? 'Magnet controls' : 'Mouse / keyboard';
-  if (board) el('instructions').textContent = 'Slide left / right to steer · Push forward for speed';
-  else el('instructions').textContent = 'Move the pointer or use the arrow keys.';
+  if (board) el('instructions').textContent = 'Slide to steer · Push forward for speed · Lift the magnet to jump';
+  else el('instructions').textContent = 'Pointer or arrows to steer · Space or click to jump';
 }
 
 function readyMessage() {
@@ -154,6 +167,11 @@ el('message').textContent = readyMessage();
 const arrows = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
 window.addEventListener('keydown', event => {
   if (event.code === 'Escape') { pause(); return; }
+  if (phase === 'running' && !usingPad && event.code === 'Space') {
+    event.preventDefault();
+    if (!event.repeat) jump();
+    return;
+  }
   if (phase === 'running' && !usingPad && arrows.includes(event.code)) {
     event.preventDefault(); mouse = null; keys.add(event.code);
   }
@@ -171,6 +189,9 @@ river.addEventListener('pointermove', event => {
   keys.clear();
 });
 river.addEventListener('pointerleave', () => { mouse = null; });
+river.addEventListener('pointerdown', event => {
+  if (phase === 'running' && !usingPad && event.button === 0) jump();
+});
 
 let draw;
 try { draw = createScene(river); }
@@ -196,6 +217,7 @@ function frame(now) {
   if (phase === 'running') {
     // Use small physics steps even if a render frame misses its deadline.
     accumulator += Math.min(dt,.25);
+    if (usingPad && liftGesture.update(pad, now)) jump();
     const steering = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
     const magnet = usingPad ? pad.controlPosition(now) : null;
     const throttle = magnet ? magnet.y/30 : mouse?.throttle ?? (Number(keys.has('ArrowUp')) - Number(keys.has('ArrowDown')));
@@ -203,13 +225,15 @@ function frame(now) {
       Object.assign(previous,run);
       keyboardX = mouse?.x ?? clamp(keyboardX + steering*14*step,-reach,reach);
       const target = magnet ? reach*magnet.x/30 : keyboardX;
+      const airborne = run.jumpLeft > 0;
       const result = advance(run,step,target,throttle);
+      if (airborne && run.jumpLeft === 0) splash(true);
       accumulator -= step;
       if (result !== 'running') end(result);
     }
   }
   const alpha = phase==='running' ? accumulator/step : 1;
-  for (const key of ['d','lateral','turn','speed']) {
+  for (const key of ['d','lateral','turn','speed','height']) {
     pose[key]=previous[key]+(run[key]-previous[key])*alpha;
   }
   if (now>=nextHud) {
@@ -219,7 +243,8 @@ function frame(now) {
     el('progress').style.width = (100*run.d/finish)+'%';
     nextHud = phase==='running' ? now+85 : Infinity;
   }
-  draw(pose,now/1000,dt);
+  draw(pose,now/1000,dt,splashes);
+  splashes.length = 0;
   requestAnimationFrame(frame);
 }
 if (draw) requestAnimationFrame(frame);

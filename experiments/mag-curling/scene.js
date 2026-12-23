@@ -15,10 +15,11 @@ function makeCanvasTexture(width, height, draw) {
 function buildIceTexture(maxAnisotropy) {
   const tex = makeCanvasTexture(512, 2048, (ctx, w, h) => {
     const toX = wx => ((wx + SHEET.halfWidth) / SHEET.width) * w;
-    // Plane rotated -PI/2 around X: top of canvas (py=0) maps to -Z (House), bottom (py=h) maps to 0 (Hack)
     const toY = wz => (1 - wz / SHEET.length) * h;
     const scaleX = w / SHEET.width;
     const scaleY = h / SHEET.length;
+    const nearHouse = SHEET.length - SHEET.house.z;
+    const houseCenters = [nearHouse, SHEET.house.z];
 
     const grad = ctx.createLinearGradient(0, 0, w, 0);
     grad.addColorStop(0, '#d5ebf0');
@@ -32,7 +33,7 @@ function buildIceTexture(maxAnisotropy) {
     // Subtle launch zone tint
     const hogY = toY(SHEET.launch.hogLine);
     ctx.fillStyle = 'rgba(130, 198, 214, 0.14)';
-    ctx.fillRect(0, hogY, w, h - hogY);
+    ctx.fillRect(0, hogY, w, toY(SHEET.launch.minZ) - hogY);
 
     // Pebbled ice grain
     let seed = 88421;
@@ -50,23 +51,24 @@ function buildIceTexture(maxAnisotropy) {
       ctx.fill();
     }
 
-    // House rings
+    // Draw the houses at both ends. Only the far house scores in this match.
     const hx = toX(SHEET.house.x);
-    const hz = toY(SHEET.house.z);
     const rings = [
       [SHEET.house.outerRadius, '#7bc0d6'],
       [SHEET.house.midRadius, '#f5fbfd'],
       [SHEET.house.innerRadius, '#e27058'],
       [SHEET.house.buttonRadius, '#f7e4b9'],
     ];
-    for (const [radius, fill] of rings) {
-      ctx.fillStyle = fill;
-      ctx.beginPath();
-      ctx.ellipse(hx, hz, radius * scaleX, radius * scaleY, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(22, 54, 52, 0.18)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+    for (const center of houseCenters) {
+      for (const [radius, fill] of rings) {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.ellipse(hx, toY(center), radius * scaleX, radius * scaleY, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(22, 54, 52, 0.18)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     }
 
     // Center & Tee lines
@@ -75,24 +77,30 @@ function buildIceTexture(maxAnisotropy) {
     ctx.beginPath();
     ctx.moveTo(toX(0), toY(SHEET.length - 0.3));
     ctx.lineTo(toX(0), toY(0.3));
-    ctx.moveTo(14, hz);
-    ctx.lineTo(w - 14, hz);
+    for (const center of houseCenters) {
+      ctx.moveTo(14, toY(center));
+      ctx.lineTo(w - 14, toY(center));
+    }
     ctx.stroke();
 
-    // Back line
+    // Back lines
     ctx.strokeStyle = 'rgba(28, 66, 62, 0.48)';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(8, toY(SHEET.backLine));
-    ctx.lineTo(w - 8, toY(SHEET.backLine));
+    for (const z of [SHEET.length - SHEET.backLine, SHEET.backLine]) {
+      ctx.moveTo(8, toY(z));
+      ctx.lineTo(w - 8, toY(z));
+    }
     ctx.stroke();
 
-    // Hog line
+    // Hog lines
     ctx.strokeStyle = '#c45139';
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 0.102 * scaleY;
     ctx.beginPath();
-    ctx.moveTo(0, hogY);
-    ctx.lineTo(w, hogY);
+    for (const z of [SHEET.launch.hogLine, SHEET.houseHogLine]) {
+      ctx.moveTo(0, toY(z));
+      ctx.lineTo(w, toY(z));
+    }
     ctx.stroke();
 
     // Dock zone dashed guide
@@ -108,14 +116,17 @@ function buildIceTexture(maxAnisotropy) {
 
     // Hack markings
     ctx.fillStyle = '#334d4a';
-    ctx.fillRect(toX(-0.34), toY(0.75), 0.22 * scaleX, 0.22 * scaleY);
-    ctx.fillRect(toX(0.12), toY(0.75), 0.22 * scaleX, 0.22 * scaleY);
+    for (const z of [nearHouse - 3.658, SHEET.house.z + 3.658]) {
+      ctx.fillRect(toX(-0.34), toY(z), 0.22 * scaleX, 0.22 * scaleY);
+      ctx.fillRect(toX(0.12), toY(z), 0.22 * scaleX, 0.22 * scaleY);
+    }
 
     // Upright sheet labels
     ctx.fillStyle = 'rgba(24, 58, 54, 0.44)';
     ctx.font = '800 22px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.fillText('HOG', 18, hogY - 14);
+    ctx.fillText('HOG', 18, toY(SHEET.houseHogLine) - 14);
     ctx.fillText('BACK', 18, toY(SHEET.backLine) - 14);
   });
   tex.anisotropy = Math.min(8, maxAnisotropy || 1);
@@ -247,8 +258,11 @@ function createStoneObject(parts, owner) {
 function buildArena(scene, renderer) {
   const maxAniso = renderer.capabilities.getMaxAnisotropy?.() ?? 4;
   const iceTex = buildIceTexture(maxAniso);
+  const farEnd = -SHEET.length;
+  const midSheet = farEnd / 2;
+  const sideAisles = [-2, midSheet, farEnd + 1.5];
 
-  // Main championship Sheet A (worldZ in [0, -17.6])
+  // Main championship Sheet A
   const sheetGeo = new THREE.PlaneGeometry(SHEET.width, SHEET.length);
   sheetGeo.rotateX(-Math.PI / 2);
   const sheetMat = new THREE.MeshStandardMaterial({map: iceTex, roughness: 0.16, metalness: 0.08});
@@ -290,12 +304,12 @@ function buildArena(scene, renderer) {
     scene.add(div);
   }
 
-  // Ice-hall base deck (48m x 52m)
-  const deckGeo = new THREE.PlaneGeometry(48, 52);
+  // Ice-hall base deck
+  const deckGeo = new THREE.PlaneGeometry(48, SHEET.length + 32);
   deckGeo.rotateX(-Math.PI / 2);
   const deckMat = new THREE.MeshLambertMaterial({color: '#193238'});
   const deck = new THREE.Mesh(deckGeo, deckMat);
-  deck.position.set(0, -0.02, -10);
+  deck.position.set(0, -0.02, midSheet - 3);
   scene.add(deck);
 
   // Outer perimeter dasher boards enclosing all 3 sheets
@@ -305,41 +319,41 @@ function buildArena(scene, renderer) {
   const woodRailMat = new THREE.MeshStandardMaterial({color: '#8f6241', roughness: 0.55});
 
   // Left & Right outer rink boards (x = +/- 10.6)
-  const sideBoardGeo = new THREE.BoxGeometry(0.32, 0.62, 22);
-  const sideRailGeo = new THREE.BoxGeometry(0.38, 0.08, 22);
+  const sideBoardGeo = new THREE.BoxGeometry(0.32, 0.62, SHEET.length + 4.4);
+  const sideRailGeo = new THREE.BoxGeometry(0.38, 0.08, SHEET.length + 4.4);
   for (const side of [-1, 1]) {
     const bx = side * 10.6;
     const board = new THREE.Mesh(sideBoardGeo, boardMat);
-    board.position.set(bx, 0.3, -8.0);
+    board.position.set(bx, 0.3, midSheet + 0.8);
     const rail = new THREE.Mesh(sideRailGeo, woodRailMat);
-    rail.position.set(bx, 0.64, -8.0);
+    rail.position.set(bx, 0.64, midSheet + 0.8);
     scene.add(board, rail);
   }
 
   // Far end dasher board + banner face
   const farBoard = new THREE.Mesh(new THREE.BoxGeometry(21.6, 0.78, 0.34), boardMat);
-  farBoard.position.set(0, 0.38, -18.5);
+  farBoard.position.set(0, 0.38, farEnd - 0.9);
   const farBanner = new THREE.Mesh(new THREE.PlaneGeometry(21.0, 0.62), bannerMat);
-  farBanner.position.set(0, 0.42, -18.31);
+  farBanner.position.set(0, 0.42, farEnd - 0.71);
   const farRail = new THREE.Mesh(new THREE.BoxGeometry(21.8, 0.08, 0.4), woodRailMat);
-  farRail.position.set(0, 0.79, -18.5);
+  farRail.position.set(0, 0.79, farEnd - 0.9);
   scene.add(farBoard, farBanner, farRail);
 
   // Concourse walkways
   const walkMat = new THREE.MeshStandardMaterial({color: '#213c40', roughness: 0.85});
-  const sideWalkGeo = new THREE.BoxGeometry(1.8, 0.08, 26);
+  const sideWalkGeo = new THREE.BoxGeometry(1.8, 0.08, SHEET.length + 8.4);
   for (const side of [-1, 1]) {
     const walk = new THREE.Mesh(sideWalkGeo, walkMat);
-    walk.position.set(side * 11.7, 0.03, -10.5);
+    walk.position.set(side * 11.7, 0.03, midSheet - 1.7);
     scene.add(walk);
   }
   const farWalk = new THREE.Mesh(new THREE.BoxGeometry(26, 0.08, 2.0), walkMat);
-  farWalk.position.set(0, 0.03, -19.6);
+  farWalk.position.set(0, 0.03, farEnd - 2);
   scene.add(farWalk);
 
   // 5-tier Grandstands along left, right, and far end
   const tierColors = ['#25454a', '#2b4f54', '#31595e', '#376368', '#3d6d72'];
-  const sideTierGeo = new THREE.BoxGeometry(1.25, 0.48, 27);
+  const sideTierGeo = new THREE.BoxGeometry(1.25, 0.48, SHEET.length + 9.4);
   const farTierGeo = new THREE.BoxGeometry(26, 0.48, 1.25);
   const stairStripMat = new THREE.MeshBasicMaterial({color: '#f2b872'});
   const sideStairGeo = new THREE.BoxGeometry(1.27, 0.04, 0.24);
@@ -351,15 +365,15 @@ function buildArena(scene, renderer) {
     for (const side of [-1, 1]) {
       const tx = side * (13.2 + idx * 1.22);
       const tier = new THREE.Mesh(sideTierGeo, tierMat);
-      tier.position.set(tx, y, -10.5);
+      tier.position.set(tx, y, midSheet - 1.7);
       scene.add(tier);
-      for (const sz of [-2.0, -10.5, -18.5]) {
+      for (const sz of sideAisles) {
         const strip = new THREE.Mesh(sideStairGeo, stairStripMat);
         strip.position.set(tx, y + 0.25, sz);
         scene.add(strip);
       }
     }
-    const fz = -21.2 - idx * 1.22;
+    const fz = farEnd - 3.6 - idx * 1.22;
     const farTier = new THREE.Mesh(farTierGeo, tierMat);
     farTier.position.set(0, y, fz);
     scene.add(farTier);
@@ -370,7 +384,7 @@ function buildArena(scene, renderer) {
     }
   });
 
-  // Stylized crowd via two InstancedMeshes (torso + head, ~320 spectators)
+  // Stylized crowd via two InstancedMeshes (torso + head)
   const crowdSlots = [];
   let cSeed = 1337;
   const cRand = () => {
@@ -381,13 +395,13 @@ function buildArena(scene, renderer) {
     const y = 0.68 + tier * 0.46;
     for (const side of [-1, 1]) {
       const tx = side * (13.2 + tier * 1.22);
-      for (let z = -22.5; z <= 1.5; z += 1.05) {
-        if (Math.abs(z + 2.0) < 0.5 || Math.abs(z + 10.5) < 0.5 || Math.abs(z + 18.5) < 0.5) continue;
+      for (let z = farEnd - 4.9; z <= 1.5; z += 1.05) {
+        if (sideAisles.some(aisle => Math.abs(z - aisle) < 0.5)) continue;
         if (cRand() > 0.78) continue;
         crowdSlots.push({x: tx + (cRand() - 0.5) * 0.24, y, z: z + (cRand() - 0.5) * 0.2});
       }
     }
-    const fz = -21.2 - tier * 1.22;
+    const fz = farEnd - 3.6 - tier * 1.22;
     for (let x = -11.5; x <= 11.5; x += 1.0) {
       if (Math.abs(x) < 0.5 || Math.abs(Math.abs(x) - 6.0) < 0.5) continue;
       if (cRand() > 0.76) continue;
@@ -415,7 +429,7 @@ function buildArena(scene, renderer) {
     new THREE.BoxGeometry(40, 12, 0.6),
     new THREE.MeshStandardMaterial({color: '#14262b', roughness: 0.9}),
   );
-  arenaWall.position.set(0, 6.0, -28.0);
+  arenaWall.position.set(0, 6.0, farEnd - 10.4);
   scene.add(arenaWall);
 
   // Soaring arched timber roof trusses & steel purlins
@@ -424,7 +438,7 @@ function buildArena(scene, renderer) {
   const pillarGeo = new THREE.BoxGeometry(0.42, 8.6, 0.42);
   const rafterGeo = new THREE.BoxGeometry(20.6, 0.36, 0.34);
   const collarGeo = new THREE.BoxGeometry(24, 0.22, 0.22);
-  for (const zPos of [1.5, -4.0, -9.5, -15.0, -20.5, -26.0]) {
+  for (let zPos = 1.5; zPos >= farEnd - 8.4; zPos -= 5.5) {
     for (const side of [-1, 1]) {
       const pillar = new THREE.Mesh(pillarGeo, trussMat);
       pillar.position.set(side * 19.6, 4.3, zPos);
@@ -439,10 +453,10 @@ function buildArena(scene, renderer) {
   }
 
   // Longitudinal purlins & suspended overhead arena light banks
-  const longPurlinGeo = new THREE.BoxGeometry(0.18, 0.2, 31);
+  const longPurlinGeo = new THREE.BoxGeometry(0.18, 0.2, SHEET.length + 13.4);
   for (const xPos of [-9.5, 0, 9.5]) {
     const purlin = new THREE.Mesh(longPurlinGeo, purlinMat);
-    purlin.position.set(xPos, 10.15, -12.0);
+    purlin.position.set(xPos, 10.15, midSheet - 3.2);
     scene.add(purlin);
   }
 
@@ -451,7 +465,7 @@ function buildArena(scene, renderer) {
   const housingGeo = new THREE.BoxGeometry(3.4, 0.14, 0.45);
   const lampGeo = new THREE.PlaneGeometry(3.1, 0.32);
   lampGeo.rotateX(Math.PI / 2);
-  for (const zPos of [-3.5, -9.0, -14.5]) {
+  for (let zPos = -3.5; zPos >= farEnd; zPos -= 5.5) {
     for (const xPos of [-6.5, 0, 6.5]) {
       const box = new THREE.Mesh(housingGeo, housingMat);
       box.position.set(xPos, 8.95, zPos);
@@ -464,8 +478,9 @@ function buildArena(scene, renderer) {
   // Hanging championship banners along upper flanks
   const bannerColors = ['#1aa698', '#e5735c', '#e8d8b0', '#7868df'];
   const hangGeo = new THREE.BoxGeometry(0.08, 2.2, 1.3);
-  for (let i = 0; i < 4; i++) {
-    const bz = -3.0 - i * 4.6;
+  const bannerCount = Math.ceil(SHEET.length / 7);
+  for (let i = 0; i < bannerCount; i++) {
+    const bz = -3.0 - i * 7;
     const bMat = new THREE.MeshStandardMaterial({color: bannerColors[i % bannerColors.length], roughness: 0.7});
     for (const side of [-1, 1]) {
       const flag = new THREE.Mesh(hangGeo, bMat);
@@ -477,7 +492,7 @@ function buildArena(scene, renderer) {
   // Grand suspended Jumbotron scoreboard above far end
   const jumboTex = buildJumbotronTexture();
   const jumboGroup = new THREE.Group();
-  jumboGroup.position.set(0, 5.2, -23.5);
+  jumboGroup.position.set(0, 5.2, farEnd - 5.9);
   const jumboFrame = new THREE.Mesh(
     new THREE.BoxGeometry(7.2, 2.35, 0.36),
     new THREE.MeshStandardMaterial({color: '#182f33', roughness: 0.45}),
@@ -551,7 +566,7 @@ export function createScene(canvas) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#142832');
-  scene.fog = new THREE.FogExp2('#142832', 0.0105);
+  scene.fog = new THREE.FogExp2('#142832', 0.0075);
 
   scene.add(new THREE.HemisphereLight('#f2fbff', '#31585e', 2.05));
   const key = new THREE.DirectionalLight('#fff2df', 1.75);
@@ -561,9 +576,11 @@ export function createScene(canvas) {
   rim.position.set(5.0, 5.5, -17.0);
   scene.add(rim);
 
-  const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 75);
-  const camPos = new THREE.Vector3(0, 2.55, 2.9);
-  const camLook = new THREE.Vector3(0, 0.05, -8.2);
+  const launchCameraZ = SHEET.launch.restZ - 4.35;
+  const launchLookZ = SHEET.launch.restZ + 6.75;
+  const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, SHEET.length + 30);
+  const camPos = new THREE.Vector3(0, 2.55, -launchCameraZ);
+  const camLook = new THREE.Vector3(0, 0.05, -launchLookZ);
   const desiredPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
   camera.position.copy(camPos);
@@ -840,15 +857,7 @@ export function createScene(canvas) {
       if (aimLine.visible) {
         aimLine.position.set(active.x, 0.011, -active.z);
         aimLineMat.color.set(ownerMeta.color);
-        let aimAngle = 0;
-        if (match.aimHistory.length >= 2) {
-          const first = match.aimHistory[0];
-          const lastPt = match.aimHistory[match.aimHistory.length - 1];
-          const dx = lastPt.x - first.x;
-          const dz = lastPt.z - first.z;
-          if (dz > 0.08) aimAngle = clamp(Math.atan2(dx, dz), -0.28, 0.28);
-        }
-        aimLine.rotation.y = -aimAngle;
+        aimLine.rotation.y = -match.aimAngle;
       }
 
       previewCursorMesh.visible = Boolean(previewCursor && match.phase === 'dock' && isHumanTurn);
@@ -884,13 +893,13 @@ export function createScene(canvas) {
         broom.chevron.position.x = Math.sign(bias) * 0.3;
       }
 
-      desiredPos.set(0, 2.55, 2.9);
-      desiredLook.set(0, 0.05, -8.2);
+      desiredPos.set(0, 2.55, -launchCameraZ);
+      desiredLook.set(0, 0.05, -launchLookZ);
       let desiredFov = 50;
 
       if ((match.phase === 'dock' || match.phase === 'aiming') && active) {
-        desiredPos.set(active.x * 0.35, 2.55, 2.9);
-        desiredLook.set(active.x * 0.25, 0.05, -8.2);
+        desiredPos.x = active.x * 0.35;
+        desiredLook.x = active.x * 0.25;
       } else if (match.phase === 'sliding' && active) {
         // Follow from behind the stone, then rise to reveal nearby stones at the house.
         const focusX = clamp(active.x, -SHEET.halfWidth, SHEET.halfWidth);
@@ -900,8 +909,8 @@ export function createScene(canvas) {
         desiredLook.set(focusX * 0.94, 0.1, -focusZ - 0.9 - approach * 0.65);
         desiredFov = 44 + approach * 3;
       } else if (match.phase === 'end-summary' || match.phase === 'finished') {
-        desiredPos.set(0, 6.7, -9.8);
-        desiredLook.set(0, 0, -14.15);
+        desiredPos.set(0, 6.7, 4.4 - SHEET.house.z);
+        desiredLook.set(0, 0, -SHEET.house.z);
       }
 
       const camLerp = dt > 0 ? 1 - Math.exp(-4.5 * dt) : 1;

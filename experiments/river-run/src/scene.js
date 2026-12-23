@@ -1,6 +1,6 @@
 import * as T from '../vendor/three/three.module.min.js';
 import {bank, center, finish, rocks} from './course.js';
-import {addWater, addWake} from './water.js';
+import {addJumpSplash, addWater, addWake} from './water.js';
 import {addBridge, addLandings, addSkyline, landings} from './scenery.js';
 
 function mesh(geometry, color) {
@@ -199,10 +199,13 @@ export function createScene(canvas, {orbit = false} = {}) {
   addLandings(scene);
   addBridge(scene,finish/2);
   const wake = orbit ? null : addWake(scene);
+  const splash = orbit ? null : addJumpSplash(scene,rand);
   let width=0, height=0, aimX=0, followX=0, bankAngle=0, previousD=-1;
   // Lower only the 3D resolution after sustained slow frames; keep text at native resolution.
-  return function render(run,clock,dt) {
+  return function render(run,clock,dt,events = []) {
     const mid=center(run.d), x=mid+run.lateral;
+    const heightAboveWater = run.height ?? 0;
+    const reset = previousD < 0 || run.d < previousD;
     if (!orbit && dt>0 && dt<.25) {
       frameTime+=(dt-frameTime)*-Math.expm1(-dt);
       sampleTime+=dt;
@@ -228,7 +231,6 @@ export function createScene(canvas, {orbit = false} = {}) {
       skyline(focusX,focusD);
     } else {
       const targetFollow=mid+run.lateral*.48, targetAim=center(run.d+10)+run.lateral*.38;
-      const reset=previousD<0 || run.d<previousD;
       previousD=run.d;
       const blend=reset ? 1 : -Math.expm1(-dt*7);
       followX+=(targetFollow-followX)*blend;
@@ -238,12 +240,13 @@ export function createScene(canvas, {orbit = false} = {}) {
       camera.lookAt(aimX,1.50,-run.d-7);
       skyline(mid,run.d);
     }
-    boat.position.set(x,.035+Math.sin(clock*3)*.022,-run.d);
+    boat.position.set(x,.035+Math.sin(clock*3)*.022+heightAboveWater,-run.d);
     boat.rotation.set(Math.sin(clock*2.6)*.012,-bankAngle,-bankAngle*.7);
     shadow.position.set(x+.11,.012,-run.d+.09);
     shadow.rotation.z=bankAngle;
     water(clock);
-    wake?.(x,run.d,run.speed);
+    wake?.(x,run.d,run.speed,heightAboveWater < .08);
+    splash?.(events,dt,reset);
     renderer.render(scene,camera);
   };
 }

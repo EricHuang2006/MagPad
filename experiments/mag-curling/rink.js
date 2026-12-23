@@ -1,6 +1,7 @@
 import {CPU_DRAW, PHYSICS, PLAYERS, RULES, SHEET, STONE, SWEEP, clamp} from './config.js';
 
 const releaseZ = SHEET.launch.hogLine + 0.04;
+const drawSpeed = Math.sqrt(2 * PHYSICS.baseDecel * (SHEET.house.z - releaseZ));
 let nextStoneUid = 1;
 
 export function createSweepTracker() {
@@ -180,6 +181,7 @@ function setupEnd(match, order, stonesEach) {
   match.endSummaryTimer = 0;
   match.lastEndResult = null;
   match.aimHistory = [];
+  match.aimAngle = 0;
   match.cpuPlan = null;
   match.cpuTimer = 0;
   match.lastSweepEmit = -Infinity;
@@ -217,6 +219,7 @@ export function createMatch(playerIds = ['P1']) {
     endHistory: [],
     winnerIds: [],
     aimHistory: [],
+    aimAngle: 0,
     cpuPlan: null,
     cpuTimer: 0,
     lastSweepEmit: -Infinity,
@@ -264,6 +267,7 @@ function releaseStone(match, stone, speed, angle) {
   match.sweepPower = 0;
   match.steerBias = 0;
   match.aimHistory = [];
+  match.aimAngle = 0;
   match.events.push({
     type: 'release',
     owner: stone.owner,
@@ -308,7 +312,7 @@ function chooseCpuShot(match, cpuId) {
   const angle = clamp(Math.atan2(dx, dz), -PHYSICS.maxAngle, PHYSICS.maxAngle);
   const coastSpeed = Math.sqrt(2 * PHYSICS.baseDecel * Math.hypot(dx, dz));
   // Leave room for sweeping on draw shots. Takeouts need speed at impact.
-  const desiredSpeed = wantsTakeout ? 5.7 + Math.random() * 0.5 :
+  const desiredSpeed = wantsTakeout ? Math.hypot(coastSpeed, 3.8 + Math.random() * 0.8) :
     coastSpeed - CPU_DRAW.speedReserve + (Math.random() - 0.5) * CPU_DRAW.speedJitter;
 
   return {
@@ -321,6 +325,30 @@ function chooseCpuShot(match, cpuId) {
   };
 }
 
+function median(values) {
+  values.sort((a, b) => a - b);
+  const middle = Math.floor(values.length / 2);
+  return (values[middle] + values[Math.floor((values.length - 1) / 2)]) / 2;
+}
+
+function estimateLaunchAim(history, now) {
+  // Take the median slope of forward-moving sample pairs, leaving out the short tail at release.
+  const stable = history.filter(sample => now - sample.t >= PHYSICS.aimIgnoreTail);
+  const slopes = [];
+  for (let i = 0; i < stable.length - 1; i++) {
+    for (let j = i + 1; j < stable.length; j++) {
+      const dz = stable[j].z - stable[i].z;
+      if (dz >= PHYSICS.aimMinForward) slopes.push((stable[j].x - stable[i].x) / dz);
+    }
+  }
+  const heading = slopes.length >= 3 ? Math.atan(median(slopes)) : 0;
+  const angle = Math.abs(heading) <= PHYSICS.aimDeadzone ? 0 : clamp(heading, -PHYSICS.maxAngle, PHYSICS.maxAngle);
+  const slope = Math.tan(angle);
+  const originSamples = stable.length ? stable.slice(Math.floor(stable.length / 2)) : [history[0]];
+  const x = median(originSamples.map(sample => sample.x + slope * (releaseZ - sample.z)));
+  return {angle, x};
+}
+
 function handleHumanLaunch(match, input, dt) {
   const stone = match.activeStone;
   if (!stone) return;
@@ -331,6 +359,7 @@ function handleHumanLaunch(match, input, dt) {
       match.phase = 'aiming';
       match.events.push({type: 'grip', owner: stone.owner, x: stone.x, z: stone.z});
     }
+    match.aimAngle = 0;
     if (typeof kl.x === 'number') {
       stone.x = clamp(kl.x, SHEET.launch.minX, SHEET.launch.maxX);
     }
@@ -338,7 +367,7 @@ function handleHumanLaunch(match, input, dt) {
       stone.z = clamp(kl.z, SHEET.launch.minZ, SHEET.launch.hogLine - 0.08);
     }
     if (kl.fire) {
-      releaseStone(match, stone, kl.speed ?? 4.15, kl.angle ?? 0);
+      releaseStone(match, stone, kl.speed ?? drawSpeed, kl.angle ?? 0);
     }
     return;
   }
@@ -349,29 +378,33 @@ function handleHumanLaunch(match, input, dt) {
   const clampedX = clamp(target.x, SHEET.launch.minX, SHEET.launch.maxX);
 
   if (match.phase === 'dock') {
-    if (target.z <= SHEET.launch.dockZ && target.z >= 0.2) {
+    if (target.z <= SHEET.launch.dockZ && target.z >= SHEET.launch.minZ) {
       match.phase = 'aiming';
       stone.x = clampedX;
       stone.z = clamp(target.z, SHEET.launch.minZ, SHEET.launch.hogLine - 0.08);
       match.aimHistory = [{x: stone.x, z: stone.z, t: match.time}];
+      match.aimAngle = 0;
       match.events.push({type: 'grip', owner: stone.owner, x: stone.x, z: stone.z});
     }
     return;
   }
 
   if (match.phase === 'aiming') {
-    const prevX = stone.x;
     const rawZ = clamp(target.z, SHEET.launch.minZ, SHEET.launch.maxReachZ);
     const prevSample = match.aimHistory[match.aimHistory.length - 1];
     match.aimHistory.push({x: clampedX, z: rawZ, t: match.time});
-    const cutoff = match.time - PHYSICS.historyWindow;
+    const cutoff = match.time - PHYSICS.aimWindow;
     while (match.aimHistory.length > 2 && match.aimHistory[0].t < cutoff) {
       match.aimHistory.shift();
     }
 
-    const oldest = match.aimHistory[0];
+    const aim = estimateLaunchAim(match.aimHistory, match.time);
+    match.aimAngle = aim.angle;
+
+    const speedCutoff = match.time - PHYSICS.historyWindow;
+    const earliest = match.aimHistory.find(sample => sample.t >= speedCutoff && sample.t < match.time);
+    const oldest = earliest ?? prevSample ?? match.aimHistory[0];
     const span = Math.max(dt, match.time - oldest.t);
-    const vxWindow = (clampedX - oldest.x) / span;
     const vzWindow = (rawZ - oldest.z) / span;
     const instantVz = prevSample && dt > 0 ? (rawZ - prevSample.z) / dt : 0;
     const forwardVz = Math.max(vzWindow, instantVz * 0.72);
@@ -379,9 +412,8 @@ function handleHumanLaunch(match, input, dt) {
     if (rawZ >= SHEET.launch.hogLine) {
       if (forwardVz >= PHYSICS.minTriggerVz) {
         const speed = clamp(forwardVz * PHYSICS.launchGain + PHYSICS.launchBase, PHYSICS.minSpeed, PHYSICS.maxSpeed);
-        const angle = Math.atan2(vxWindow, Math.max(0.8, vzWindow));
-        stone.x = clamp(prevX + (clampedX - prevX) * 0.5, SHEET.launch.minX, SHEET.launch.maxX);
-        releaseStone(match, stone, speed, angle);
+        stone.x = aim.x;
+        releaseStone(match, stone, speed, aim.angle);
         return;
       }
       stone.x = clampedX;

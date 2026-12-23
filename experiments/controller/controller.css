@@ -111,11 +111,12 @@ button:hover:enabled { filter: brightness(1.12); }
   align-items: center;
   gap: 7px;
   font-size: .84rem;
+  min-inline-size: calc(6.25em + 15px);
   --signal: #98a4ad;
 }
 .status-pill[data-tone="live"] { --signal: var(--mint); }
 .status-pill[data-tone="wait"], .status-pill[data-tone="error"] { --signal: var(--warn); }
-.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--signal); }
+.status-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--signal); }
 .status-pill strong { color: var(--signal); font-weight: 600; }
 
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
@@ -477,6 +478,7 @@ button:hover:enabled { filter: brightness(1.12); }
 .studio-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font: .76rem/1.4 var(--mono); }
 .mono-note { color: var(--muted); }
 .readout-note { margin: 8px 0 0; font: .72rem/1.4 var(--mono); }
+#lift-reading, #detail { min-block-size: 1lh; }
 .readout-note[data-tone="warn"] { color: var(--amber, #f2c46d); }
 #marker[data-lifted="true"] { opacity: .4; }
 .warn-note { margin-top: 6px; color: var(--warn); font-size: .79rem; }
@@ -507,6 +509,29 @@ button:hover:enabled { filter: brightness(1.12); }
   .plot-trail { stroke: Highlight; }
   .field-track { border: 1px solid GrayText; }
   .field-fill { background: Highlight; forced-color-adjust: none; }
+}
+
+@media (min-width: 861px) and (min-height: 480px) {
+  .workbench { block-size: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
+  .workspace { grid-template-rows: minmax(0, 1fr); }
+  .stage { grid-template-rows: auto minmax(0, 1fr) auto; }
+  .stage-canvas {
+    container-type: size;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+  }
+  .plot-shell { width: min(100%, 490px, 100cqh); grid-area: 1 / 2; }
+  .field-monitor { grid-area: 1 / 1; }
+  .inspector { overflow: auto; scrollbar-gutter: stable; }
+  #inspector-live > .insp-section { padding-block: 12px; }
+}
+
+@media (min-width: 861px) and (480px <= height <= 680px) {
+  #inspector-live > .insp-section { padding-block: 8px; }
+  #inspector-live .insp-head { margin-bottom: 6px; }
+  .readout dl > div { padding-block: 7px; }
+  .readout-note { margin-top: 5px; }
+  .calibration-panel details, .motion-option, .sensitivity-option { margin-top: 8px; padding-top: 6px; }
 }
 
 @media (min-width: 1250px) {

@@ -1,0 +1,41 @@
+:root {
+  color-scheme: dark;
+  color: #eff4e3;
+  background: #172f31;
+  font: 15px/1.5 system-ui, sans-serif;
+  --paper: #eff4e3;
+  --mint: #b7edd5;
+  --line: #5a786c;
+}
+
+* { box-sizing: border-box; }
+body, h1, h2, p { margin: 0; }
+[hidden] { display: none !important; }
+main { width: min(100% - 24px, 1220px); margin-inline: auto; padding-block: 10px; --playfield-ratio: (16 / 9); --playfield-border: 0px; }
+.toolbar, .brand, .readout { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.toolbar { justify-content: space-between; margin-bottom: 8px; }
+.brand a { color: var(--mint); font-size: .85rem; text-underline-offset: 3px; }
+h1 { font-size: 1.2rem; }
+.readout { color: #c1d2bf; font-size: .85rem; }
+.readout strong { margin-inline: 3px; color: var(--mint); font: 800 1.1rem ui-monospace, monospace; }
+button { padding: 7px 13px; border: 1px solid var(--line); border-radius: 4px; background: #254743; color: var(--paper); font: 700 .84rem/1.4 system-ui, sans-serif; cursor: pointer; }
+button:enabled:is(:hover, [data-pad-hover]) { background: #386159; }
+button:disabled { opacity: .55; cursor: default; }
+:is(a,button):focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+
+.playfield { position: relative; margin-inline: auto; overflow: hidden; background: #407e80; }
+canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; touch-action: none; }
+.overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; background: #132c265e; }
+.panel { max-width: 340px; padding: 18px 22px; text-align: center; background: #183d36f7; border-block: 1px solid #86b6a1; }
+.panel h2 { font-size: 1.2rem; }
+.panel p { margin: 6px 0 13px; color: #d4e5cc; font-size: .89rem; text-wrap: balance; }
+.primary { background: #e9bf84; border-color: #e9bf84; color: #283229; }
+.primary:enabled:is(:hover, [data-pad-hover]) { background: #f4d6a6; }
+footer { min-height: 32px; display: grid; align-items: center; padding: 5px 0; color: #cfdfc7; font-size: .84rem; }
+#hint[data-bite="true"] { color: #ffd490; font-weight: 800; }
+
+@media (max-width: 480px) {
+  .panel { padding: 11px 13px; max-width: 100%; }
+  .panel h2 { font-size: 1rem; }
+  .panel p { margin-bottom: 7px; }
+}

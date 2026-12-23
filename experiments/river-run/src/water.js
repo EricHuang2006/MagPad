@@ -86,7 +86,9 @@ export function addWake(scene) {
   scene.add(wake);
   const pathX = new Float32Array(count);
   let lastD = -1, lastX = 0, lastSample = 0, head = 0, used = 0;
-  return (x,d,speed) => {
+  return (x,d,speed,onWater) => {
+    wake.visible = onWater;
+    if (!onWater) { lastD = -1; return; }
     if (lastD < 0 || d < lastD) {
       lastSample = d; head = 0; used = 1; pathX[head] = x;
     } else if (d > lastD) {
@@ -111,5 +113,71 @@ export function addWake(scene) {
     }
     geometry.setDrawRange(0,Math.min(count-1,used)*24);
     attribute.needsUpdate=true;
+  };
+}
+
+export function addJumpSplash(scene, random) {
+  const spray = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0),
+    new T.MeshBasicMaterial({color: 0xc8f2e5}), 48);
+  spray.count = 0;
+  spray.frustumCulled = false;
+  scene.add(spray);
+
+  const foamGeometry = new T.RingGeometry(.89, 1, 14).rotateX(-Math.PI / 2);
+  const rings = Array.from({length: 3}, () => {
+    const mesh = new T.Mesh(foamGeometry, new T.MeshBasicMaterial({color: 0xd4f0df, transparent: true, depthWrite: false}));
+    mesh.visible = false;
+    scene.add(mesh);
+    return {mesh, life: 0, age: 0};
+  });
+  const dummy = new T.Object3D();
+  let drops = [];
+  let nextRing = 0;
+
+  return (events, elapsed, reset) => {
+    const dt = Math.min(elapsed, .05);
+    if (reset) {
+      drops = [];
+      for (const ring of rings) ring.life = 0;
+    }
+    for (const {x, d, landing} of events) {
+      const ring = rings[nextRing++ % rings.length];
+      ring.age = 0;
+      ring.life = landing ? .72 : .45;
+      ring.mesh.position.set(x, .039, -d);
+      const count = landing ? 24 : 14;
+      for (let i = 0; i < count; i++) {
+        const turn = i / count * Math.PI * 2;
+        const side = Math.cos(turn);
+        const length = Math.sin(turn);
+        const speed = .8 + random() * (landing ? 3 : 1.7);
+        drops.push({x: x + side * .65, y: .12, z: -d + length * .9, vx: side * speed,
+          vz: length * speed, vy: 1.3 + random() * 2.3,
+          size: .045 + random() * .09, life: .36 + random() * .2});
+      }
+    }
+    drops = drops.slice(-48).filter(drop => drop.life > 0 && drop.y >= 0);
+    for (const [i, drop] of drops.entries()) {
+      drop.life -= dt;
+      drop.vy -= 9 * dt;
+      drop.x += drop.vx * dt;
+      drop.y += drop.vy * dt;
+      drop.z += drop.vz * dt;
+      dummy.position.set(drop.x, drop.y, drop.z);
+      const scale = drop.size * Math.min(1, Math.max(0, drop.life * 6));
+      dummy.scale.set(scale, scale * 1.6, scale);
+      dummy.updateMatrix();
+      spray.setMatrixAt(i, dummy.matrix);
+    }
+    spray.count = drops.length;
+    if (drops.length) spray.instanceMatrix.needsUpdate = true;
+    for (const ring of rings) {
+      ring.age += dt;
+      ring.mesh.visible = ring.age < ring.life;
+      if (!ring.mesh.visible) continue;
+      const radius = .88 + ring.age * 3;
+      ring.mesh.scale.set(radius, 1, radius * 1.2);
+      ring.mesh.material.opacity = .62 * (1 - ring.age / ring.life);
+    }
   };
 }
