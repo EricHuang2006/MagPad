@@ -81,6 +81,8 @@ export async function createMachine(canvas) {
   const head = part('Motor');
   const carriage = part('Carriage');
   const rail = part('Gantry');
+  // The carriage belongs to the rail, not the rotating motor in the GLB.
+  rail.add(carriage);
   const roof = part('Canopy');
   const cable = part('Cord');
   const claws = Array.from({length:3},(_,i)=>({
@@ -152,7 +154,7 @@ export async function createMachine(canvas) {
       camera.zoom=1.15+.33*focus;
     }
     camera.updateProjectionMatrix();
-    game.toys.forEach(({body,type,removed},i)=>{
+    game.toys.forEach(({body,type,removed,squash},i)=>{
       if (!pieces[i]) {
         const model = models[type].clone();
         model.castShadow = model.receiveShadow = true;
@@ -163,16 +165,21 @@ export async function createMachine(canvas) {
       model.visible = !removed;
       model.position.copy(body.position);
       model.quaternion.copy(body.quaternion);
+      // Stuffing bulges slightly across the unloaded axes.
+      const {x,y,z} = squash;
+      model.scale.set(1-x+.22*(y+z),1-y+.22*(x+z),1-z+.22*(x+y));
     });
     head.position.copy(game.head);
-    carriage.position.y = rail.position.y-head.position.y;
-    rail.position.z=game.head.z;
-    span(cable,head.position,new T.Vector3(game.head.x,rail.position.y,game.head.z));
-    game.fingers.forEach(({body,angle},i)=>{
+    head.quaternion.copy(game.motor.quaternion);
+    rail.position.z=game.trolley.z;
+    carriage.position.set(game.trolley.x,0,0);
+    const eyelet = new T.Vector3().copy(game.motor.pointToWorldFrame(game.eyelet));
+    span(cable,eyelet,new T.Vector3().copy(game.trolley));
+    game.fingers.forEach(({body},i)=>{
       const claw = claws[i];
       const top = new T.Vector3().copy(body.position);
-      const bend = top.clone().add(new T.Vector3(0,-.635,0));
-      const end = top.clone().add(new T.Vector3(-.234*Math.cos(angle),-1.016,-.234*Math.sin(angle)));
+      const bend = new T.Vector3().copy(body.pointToWorldFrame(body.shapeOffsets[5]));
+      const end = new T.Vector3().copy(body.pointToWorldFrame(body.shapeOffsets[8]));
       span(claw.arm,head.position,top);
       span(claw.shaft,top,bend);
       span(claw.tip,bend,end);

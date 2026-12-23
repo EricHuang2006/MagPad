@@ -16,13 +16,12 @@ const machine = await createMachine(canvas).catch(error => {
 const lift = createLiftGesture();
 const names = ['焦糖熊','奶油兔','青蘋果蛙','橘子貓','冰藍企鵝','蜜桃豬'];
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-let game, tries, won, aim, target, pad, grab, locked, downAt;
+let game, won, aim, target, pad, grab, locked, downAt;
 let mode = 'ready';
 
 function refill() {
   game = createPhysics();
   won = [];
-  tries = 8;
   aim = {x:0,z:0};
   target = {...aim};
   grab = null;
@@ -30,8 +29,8 @@ function refill() {
 }
 
 function updateScore() {
-  el('tries').textContent = String(tries).padStart(2,'0');
-  el('collection').replaceChildren(...won.map(type => {
+  // Show the latest prizes in one row, while the counter includes every win.
+  el('collection').replaceChildren(...won.slice(-4).map(type => {
     const icon = document.createElement('span');
     icon.title = names[type];
     icon.style.backgroundPosition = (type%3)*50 + '% ' + Math.floor(type/3)*100 + '%';
@@ -80,19 +79,24 @@ function pause(message = '遊戲暫停') {
 function closeClaw() {
   if (grab || mode !== 'playing') return;
   grab = {time:0, count:won.length};
-  tries--;
-  updateScore();
   locked = false;
   lift.reset();
-  el('hint').textContent = '夾爪下降中…';
+  el('hint').textContent = '夾爪定位中…';
 }
 
 function simulate() {
-  if (grab) grab.time += step;
+  if (grab && (grab.time || Math.hypot(game.trolley.x-aim.x,game.trolley.z-aim.z)<.001)) {
+    if (!grab.time) el('hint').textContent = '夾爪下降中…';
+    grab.time += step;
+  }
   for (const type of game.tick(aim,grab?.time)) {
     won.push(type);
     updateScore();
     el('hint').textContent = '收到了' + names[type] + '！';
+  }
+  if (won.length === game.toys.length && (!grab || grab.time >= duration)) {
+    menu('done','全部夾完了！共 ' + won.length + ' 隻，' + new Set(won).size + ' 種娃娃','再玩一次');
+    return;
   }
   if (!grab) return;
   if (grab.time > 1 && grab.time < 1+step) el('hint').textContent = '夾爪閉合中…';
@@ -101,13 +105,12 @@ function simulate() {
   if (won.length === grab.count) el('hint').textContent = '這次沒夾到，再試一次！';
   aim = {...chute};
   grab = null;
-  if (!tries || won.length === game.toys.length) menu('done','本輪夾中 ' + won.length + ' 隻，共 ' + new Set(won).size + ' 種娃娃','再玩一次');
 }
 
 function point(event) {
   const bounds = canvas.getBoundingClientRect();
   const hit = machine.point(game,(event.clientX-bounds.left)/bounds.width,(event.clientY-bounds.top)/bounds.height);
-  target = {x:clamp(hit.x,-reach.x,reach.x), z:clamp(hit.z,-reach.z,reach.z)};
+  target = {x:clamp(hit.x,-reach.x,reach.x), z:clamp(hit.z,-reach.back,reach.front)};
 }
 canvas.onpointermove = event => { if (!pad && mode === 'playing') point(event); };
 canvas.onpointerdown = event => {
@@ -158,7 +161,8 @@ function move(now,dt) {
       return;
     }
     const position = pad.controlPosition(now);
-    target = {x:clamp(position.x/30,-1,1)*reach.x,z:clamp(-position.y/30,-1,1)*reach.z};
+    const z = clamp(-position.y/30,-1,1);
+    target = {x:clamp(position.x/30,-1,1)*reach.x,z:z*(z<0 ? reach.back : reach.front)};
   }
   const ease = 1-Math.exp(-22*dt);
   aim.x += (target.x-aim.x)*ease;
