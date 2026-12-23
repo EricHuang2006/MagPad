@@ -69,6 +69,7 @@ const calibrationPanel = el('calibration-panel');
 const openStudioBtn = el('open-studio-btn');
 const profileSelect = el('calibration-profile');
 const studioProfileSelect = el('studio-profile-select');
+const studioProfileTitle = el('studio-profile-title');
 const profilePlayer = el('calibration-player');
 const profileFlipped = el('calibration-flipped');
 const calibrationMode = el('calibration-mode');
@@ -498,6 +499,8 @@ function renderStudio() {
   const isNew = studioState.mode === 'new';
   const isVal = studioState.tab === 'val';
   setText(modeNewBtn, isNew ? '返回現有' : '新建網格');
+  setText(studioProfileTitle, isNew ? '新建校正檔' : '目前校正檔');
+  studioProfileSelect.hidden = isNew;
   studioProfileSelect.disabled = isNew || studioBusy;
 
   const recordedCount = Array.from(studioState.cells.values()).filter(c => c.recorded).length;
@@ -954,7 +957,7 @@ if (lobby) {
     }
   };
   el('controller-usage').textContent = '在大廳管理 USB／BLE。測量背景前先移開磁鐵。';
-  installLobbyMenu(lobby);
+  installLobbyMenu(lobby, () => studioState.tab === 'live');
   void profileAction(async () => {
     await refreshProfileDropdown(pad.snapshot?.profileId || 'default');
     await loadStudioProfile(pad.snapshot?.profileId || 'default');
