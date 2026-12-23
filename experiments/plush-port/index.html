@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>夾娃娃機</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../shared/host-pad.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<header>
+<a href="../" data-pad-menu>← 遊戲大廳</a>
+
+<button id="pause" disabled>暫停</button>
+</header>
+<section>
+<canvas width="1200" height="700" aria-label="夾娃娃機"></canvas>
+<div class="bar">
+<div class="meter">剩餘次數 <b id="tries">08</b></div>
+<div class="meter">已夾中 <b id="score">00</b></div>
+<div id="collection"></div>
+<div class="controls">
+<span id="hint" role="status">移動磁鐵瞄準，抬起再放下。滑鼠點一下也能抓。</span>
+<button id="play" data-pad-menu data-pad-select>開始遊戲</button>
+<button id="reset" data-pad-menu hidden>重開</button>
+</div>
+</div>
+</section>
+</main>
+<script type="importmap">
+{"imports":{"three":"../river-run/vendor/three/three.module.min.js"}}
+</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
