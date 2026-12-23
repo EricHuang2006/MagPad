@@ -1,8 +1,9 @@
 import {ASSASSIN, CORE, ENEMIES, ENEMY_DEBUTS, FIELD, FOOTPRINT, GUARD, GUNNER, PROJECTILE, SCORE,
-  SHIELD_BASH, WAVE, waveDifficulty} from './config.js';
+  SHIELD_BASH, SHIELD_LUNGE, WAVE, waveDifficulty} from './config.js';
 
 const TAU = 2 * Math.PI;
 const EPSILON = 1e-7;
+const DASHES = {assassin: ASSASSIN, shield: SHIELD_LUNGE};
 const ARC_COSINE = Math.cos(GUARD.shieldHalfAngle);
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export const mix = (from, to, fraction) => from + (to - from) * fraction;
@@ -71,17 +72,19 @@ function leaveFootprints(run, guard, distance) {
 // A request made just before the cooldown ends waits for it.
 export function requestDash(run, index, angle = null) {
   const guard = run.guards[index];
-  if (guard?.role !== 'assassin' || guard.hp <= 0) return;
-  guard.dashRequest = {angle, expires: run.time + ASSASSIN.buffer};
+  const dash = DASHES[guard?.role];
+  if (!dash || guard.hp <= 0) return;
+  guard.dashRequest = {angle, expires: run.time + dash.buffer};
 }
 
 function moveDash(run, guard, dt) {
+  const {cooldown, duration, speed} = DASHES[guard.role];
   if (guard.dashRequest && guard.dashRequest.expires < run.time) guard.dashRequest = null;
   if (guard.dashRequest && guard.abilityIn <= EPSILON) {
     guard.angle = guard.dashRequest.angle ?? guard.angle;
     guard.dashRequest = null;
-    guard.abilityIn = ASSASSIN.cooldown;
-    guard.dash = {left: ASSASSIN.duration, x: guard.x, y: guard.y, touched: new Set()};
+    guard.abilityIn = cooldown;
+    guard.dash = {left: duration, x: guard.x, y: guard.y, touched: new Set()};
     effect(run, 'dash', guard.x, guard.y, guard.id);
   }
   if (!guard.dash || guard.dash.left <= EPSILON) {
@@ -90,7 +93,7 @@ function moveDash(run, guard, dt) {
   }
 
   const elapsed = Math.min(dt, guard.dash.left);
-  const travel = elapsed * ASSASSIN.speed;
+  const travel = elapsed * speed;
   const destination = targetOnField(guard.x + Math.cos(guard.angle) * travel, guard.y + Math.sin(guard.angle) * travel);
   guard.x = destination.x;
   guard.y = destination.y;
@@ -123,7 +126,7 @@ function moveGuard(run, guard, target, dt, index) {
   }
 
   guard.abilityIn = Math.max(0, guard.abilityIn - dt);
-  if (guard.role === 'assassin' && moveDash(run, guard, dt)) {
+  if (DASHES[guard.role] && moveDash(run, guard, dt)) {
     // The held input now points to the landing position. Further movement still reaches the field edges.
     if (guard.dash.left <= EPSILON) {
       guard.dashLanding = {x: guard.x, y: guard.y, input: target && targetOnField(target.x, target.y)};
@@ -263,8 +266,8 @@ function hostileHit(run, x, y, dx, dy, vx, vy, radius) {
   const coreTime = circleHit(x - CORE.x, y - CORE.y, dx, dy, CORE.radius + radius);
   if (coreTime !== null) closest = {type: 'core', time: coreTime};
   for (const guard of run.guards) {
-    // A dash stays active through its final movement step, letting incoming attacks pass through.
-    if (guard.hp <= 0 || guard.dash) continue;
+    // An assassin's dash stays active through its final movement step, letting incoming attacks pass through.
+    if (guard.hp <= 0 || (guard.dash && guard.role === 'assassin')) continue;
     const shield = guard.role === 'shield' ? shieldHit(x, y, dx, dy, guard, radius) : null;
     if (shield && vx * shield.nx + vy * shield.ny < 0 && (!closest || shield.time <= closest.time)) {
       closest = {type: 'shield', ...shield};
@@ -295,16 +298,15 @@ function canBash({guard, nx, ny}, approachSpeed = SHIELD_BASH.approachSpeed) {
   return guard.bashCooldown === 0 && guard.vx * nx + guard.vy * ny >= approachSpeed;
 }
 
-function bash(run, enemy, {guard, nx, ny, time}) {
+function bash(run, enemy, {guard, nx, ny, time}, {damage, knockback, stun} = SHIELD_BASH) {
   guard.bashCooldown = SHIELD_BASH.cooldown;
   guard.flash = 0.22;
   const x = mix(guard.prevX, guard.x, time) + nx * GUARD.shieldRadius;
   const y = mix(guard.prevY, guard.y, time) + ny * GUARD.shieldRadius;
   effect(run, 'bash', x, y, guard.id);
-  hitEnemy(run, enemy, SHIELD_BASH.damage, guard, 'bashKills');
+  hitEnemy(run, enemy, damage, guard, 'bashKills');
   const strength = enemy.kind === 'boss' ? SHIELD_BASH.bossResistance : 1;
-  knockBack(enemy, nx * SHIELD_BASH.knockback * strength, ny * SHIELD_BASH.knockback * strength,
-    SHIELD_BASH.stun * strength);
+  knockBack(enemy, nx * knockback * strength, ny * knockback * strength, stun * strength);
 }
 
 function closeBashContact(guard, enemy, radius, time) {
@@ -355,10 +357,28 @@ function fireGunner(run, guard) {
   effect(run, 'gunfire', x, y, guard.id);
 }
 
-function dashContact(guard, target, radius) {
+function dashContact(guard, target, radius, reach = ASSASSIN.reach) {
   const dx = target.prevX - guard.prevX;
   const dy = target.prevY - guard.prevY;
-  return circleHit(dx, dy, target.x - guard.x - dx, target.y - guard.y - dy, ASSASSIN.reach + radius) !== null;
+  return circleHit(dx, dy, target.x - guard.x - dx, target.y - guard.y - dy, reach + radius) !== null;
+}
+
+// A lunge bashes every enemy in front once, harder than walking into them.
+function resolveLunge(run, guard) {
+  const fx = Math.cos(guard.angle);
+  const fy = Math.sin(guard.angle);
+  for (const enemy of run.enemies) {
+    if (enemy.hp <= 0 || enemy.entry > 0 || guard.dash.touched.has(enemy) ||
+      !dashContact(guard, enemy, ENEMIES[enemy.kind].radius, GUARD.shieldRadius)) continue;
+    const dx = enemy.x - guard.prevX;
+    const dy = enemy.y - guard.prevY;
+    const distance = Math.hypot(dx, dy);
+    const nx = distance > EPSILON ? dx / distance : fx;
+    const ny = distance > EPSILON ? dy / distance : fy;
+    if (nx * fx + ny * fy < ARC_COSINE) continue;
+    guard.dash.touched.add(enemy);
+    bash(run, enemy, {guard, nx, ny, time: 1}, SHIELD_LUNGE);
+  }
 }
 
 function resolveDash(run, guard) {
@@ -588,7 +608,7 @@ export function step(run, targets, dt = FIELD.step) {
   }
   for (const guard of run.guards) {
     if (guard.hp <= 0) continue;
-    if (guard.role === 'shield') bashWithShield(run, guard);
+    if (guard.role === 'shield') (guard.dash ? resolveLunge : bashWithShield)(run, guard);
     else if (guard.role === 'gunner') fireGunner(run, guard);
     else if (guard.role === 'assassin') resolveDash(run, guard);
   }

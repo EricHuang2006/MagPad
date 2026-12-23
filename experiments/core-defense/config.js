@@ -15,6 +15,10 @@ export const SHIELD_BASH = {
   damage: 0.5, approachSpeed: 70, closeApproachSpeed: 32, cooldown: 0.4,
   knockback: 185, stun: 0.24, bossResistance: 0.45,
 };
+// The shield keeps blocking during a lunge.
+export const SHIELD_LUNGE = {
+  cooldown: 2.5, buffer: 0.25, duration: 0.14, speed: 800, damage: 1, knockback: 390, stun: 0.6,
+};
 
 export const WAVE = {
   opening: 2.5, rest: 4.2, bossEvery: 5, startingCount: 4, extraPerPlayer: 3, maxEnemies: 38,

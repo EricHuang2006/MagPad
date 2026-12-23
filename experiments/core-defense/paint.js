@@ -1,4 +1,4 @@
-import {ASSASSIN, CORE, ENEMIES, FIELD, FOOTPRINT, GUARD, PLAYER_COLORS} from './config.js';
+import {ASSASSIN, CORE, ENEMIES, FIELD, FOOTPRINT, GUARD, PLAYER_COLORS, SHIELD_LUNGE} from './config.js';
 import {mix, mixAngle} from './arena.js';
 
 const {width: WIDTH, height: HEIGHT} = FIELD;
@@ -250,6 +250,13 @@ function drawShield(ctx, guard, color) {
   arc(ctx, 0, 0, radius - 5, 0.07, half - 0.12, '#f5f2d774', 1.2);
 }
 
+function drawRecharge(ctx, guard, cooldown, color) {
+  const progress = 1 - guard.abilityIn / cooldown;
+  if (guard.dash || progress <= 0) return;
+  const ready = progress === 1;
+  arc(ctx, 0, 0, 25, 0, TAU * progress, color + (ready ? 'ff' : '80'), ready ? 2.8 : 1.8);
+}
+
 function drawGuard(ctx, guard, alpha, time, reducedMotion) {
   const color = PLAYER_COLORS[guard.id];
   const [base, highlight] = guardShells[guard.id];
@@ -285,17 +292,17 @@ function drawGuard(ctx, guard, alpha, time, reducedMotion) {
   polygon(ctx, [[2, -7], [9, -5], [10, 3], [5, 7], [3, 4]], '#45685f');
   line(ctx, 6, -4, 7, 0, color, 2);
   line(ctx, 7, 0, 6, 4, color, 2);
-  if (guard.role === 'shield') drawShield(ctx, guard, color);
-  else if (guard.role === 'gunner') {
+  if (guard.role === 'shield') {
+    drawShield(ctx, guard, color);
+    drawRecharge(ctx, guard, SHIELD_LUNGE.cooldown, color);
+  } else if (guard.role === 'gunner') {
     polygon(ctx, [[5, 7], [12, 4], [20, 4], [24, 7], [24, 12], [13, 13], [8, 16]], '#354d47', '#263e37', 1.5);
     line(ctx, 16, 6, 22, 6, color, 2.5);
   } else if (guard.role === 'assassin') {
     for (const side of [-1, 1]) {
       polygon(ctx, [[7, side * 14], [14, side * 19], [24, side * 14], [15, side * 13]], '#eeeacd', base, 1.5);
     }
-    const progress = 1 - guard.abilityIn / ASSASSIN.cooldown;
-    const ready = progress === 1;
-    if (!guard.dash && progress > 0) arc(ctx, 0, 0, 25, 0, TAU * progress, color + (ready ? 'ff' : '80'), ready ? 2.8 : 1.8);
+    drawRecharge(ctx, guard, ASSASSIN.cooldown, color);
   }
   if (guard.protectedFor > 0) arc(ctx, 0, 0, 21, time * 2, time * 2 + 1.7, color + 'ad', 1.5);
   ctx.restore();
