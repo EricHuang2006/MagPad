@@ -141,6 +141,18 @@ def read_calibration(stream: TextIO) -> dict[Point, Field]:
     return calibration
 
 
+def read_background(stream: TextIO) -> Field | None:
+    """Mean raw field of the pass-1 background capture, which the calibration marks are corrected with."""
+    samples = []
+    for row in csv.DictReader(stream):
+        if row.get("pass") == "1" and row.get("position") == "background":
+            try:
+                samples.append(tuple(int(row[key]) for key in AXES))
+            except (KeyError, TypeError, ValueError):
+                continue
+    return mean_field(samples) if samples else None
+
+
 def read_validation(stream: TextIO) -> dict[Point, Field]:
     """Mean pass-2 test fields corrected by the pass-2 background; empty when none were recorded."""
     background: list[Field] = []

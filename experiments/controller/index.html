@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#141719">
   <title>MagPad 控制器工作室</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="controller.css?v=6">
+  <link rel="stylesheet" href="controller.css?v=7">
   <link rel="stylesheet" href="../shared/host-pad.css">
 </head>
 <body>
@@ -133,6 +133,11 @@
             <span>磁鐵翻面</span>
           </label>
           <small id="calibration-flipped-help">磁鐵用相反的一面朝向板子時啟用。</small>
+          <label class="profile-orientation">
+            <input id="calibration-dipole" type="checkbox" aria-describedby="calibration-dipole-help">
+            <span>偶極模型內插</span>
+          </label>
+          <small id="calibration-dipole-help"></small>
           <details>
             <summary>匯入校正 CSV</summary>
             <form id="calibration-form">
@@ -236,6 +241,6 @@
     </aside>
   </main>
 </div>
-<script type="module" src="controller.js?v=6"></script>
+<script type="module" src="controller.js?v=7"></script>
 </body>
 </html>

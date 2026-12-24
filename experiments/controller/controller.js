@@ -74,6 +74,8 @@ const studioProfileSelect = el('studio-profile-select');
 const studioProfileTitle = el('studio-profile-title');
 const profilePlayer = el('calibration-player');
 const profileFlipped = el('calibration-flipped');
+const profileDipole = el('calibration-dipole');
+const profileDipoleHelp = el('calibration-dipole-help');
 const calibrationMode = el('calibration-mode');
 const profileForm = el('calibration-form');
 const profileSubmit = el('calibration-submit');
@@ -187,6 +189,7 @@ const studioState = {
   profileId: null,
   editable: false,
   flipped: false,
+  interpolation: 'mesh', // 'mesh' | 'dipole'
   background: [0, 0, 0],
   bgRecorded: false,
   pass2Background: null,
@@ -282,6 +285,7 @@ function applyDetailToStudio(detailData) {
   studioState.profileId = detailData.id;
   studioState.editable = Boolean(detailData.editable);
   studioState.flipped = Boolean(detailData.flipped);
+  studioState.interpolation = detailData.interpolation === 'dipole' ? 'dipole' : 'mesh';
   studioState.background = detailData.background.map(v => Math.round(v));
   studioState.bgRecorded = true;
   studioState.pass2Background = detailData.pass2Background ? detailData.pass2Background.map(v => Math.round(v)) : null;
@@ -351,6 +355,7 @@ async function initNewStudio() {
   studioState.profileId = null;
   studioState.editable = true;
   studioState.flipped = false;
+  studioState.interpolation = 'mesh';
   studioState.background = [0, 0, 0];
   studioState.bgRecorded = false;
   studioState.pass2Background = null;
@@ -633,6 +638,7 @@ async function evaluateValidationLive() {
       points: calList.map(c => ({x: c.x, y: c.y, raw: c.raw})),
       validationBackground: studioState.valBackground,
       validationPoints: valRecorded.map(c => ({x: c.x, y: c.y, raw: c.raw})),
+      interpolation: studioState.interpolation,
     });
     if (mySeq !== evalSeq) return;
     studioState.validation = result;
@@ -873,6 +879,7 @@ studioSaveBtn.onclick = () => {
       const created = await hostRequest('calibrations/grid', {
         name,
         flipped: studioState.flipped,
+        interpolation: studioState.interpolation,
         background: studioState.background,
         points,
         ...valPayload,
@@ -1005,6 +1012,21 @@ profileFlipped.addEventListener('change', () => {
     return `「${profile.name}」的磁鐵翻面已${profile.flipped ? '啟用' : '關閉'}。`;
   });
 });
+profileDipole.addEventListener('change', () => {
+  const interpolation = profileDipole.checked ? 'dipole' : 'mesh';
+  void profileAction(async () => {
+    const id = encodeURIComponent(pad.snapshot.profileId);
+    const profile = await hostRequest(`calibrations/${id}/interpolation`, {interpolation});
+    lobby.update(await hostRequest('controller'));
+    if (studioState.mode === 'edit' && studioState.profileId === profile.id) {
+      studioState.interpolation = profile.interpolation;
+      void evaluateValidationLive();
+    }
+    if (profile.interpolation !== 'dipole') return `「${profile.name}」改用網格內插。`;
+    if (!profile.dipole) throw new Error(`「${profile.name}」的磁場和偶極模型差太多，仍使用網格內插。`);
+    return `「${profile.name}」改用偶極模型內插。`;
+  });
+});
 profileForm.addEventListener('submit', event => {
   event.preventDefault();
   void profileAction(async () => {
@@ -1030,6 +1052,15 @@ function renderProfiles() {
   }
   profileFlipped.disabled = profileBusy || !profileSelect.value;
   if (!profileBusy) profileFlipped.checked = Boolean(pad.snapshot.profileFlipped);
+  const dipoleOn = pad.snapshot.profileInterpolation === 'dipole';
+  const dipole = pad.snapshot.profileDipole;
+  profileDipole.disabled = profileBusy || !profileSelect.value;
+  if (!profileBusy) profileDipole.checked = dipoleOn;
+  setText(profileDipoleHelp,
+    !dipoleOn ? '用磁偶極模型補出校正點之間的磁場，再以 12×12 網格定位。'
+    : dipole ? `模型：感測器在 (${dipole.sensorX}, ${dipole.sensorY}) mm，磁鐵高 ${dipole.heightMm} mm，和校正點差 ${dipole.residualPercent}%。`
+    : '這份校正的磁場和偶極模型差太多，仍使用網格內插。');
+  profileDipoleHelp.dataset.tone = dipoleOn && !dipole ? 'warn' : '';
   const mode = pad.snapshot.firmwareMode;
   setText(calibrationMode,
     !pad.port ? '尚未連接 MagPad，可先預覽、管理或編輯校正與驗證點。' :

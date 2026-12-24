@@ -18,7 +18,8 @@ from typing import Any
 from uuid import uuid4
 
 from calibration_data import (Field, Grid, Point, SAMPLES, background_profile, format_mm, mean_field, mm,
-                              read_calibration, read_validation)
+                              read_background, read_calibration, read_validation)
+import dipole_model
 from field_mesh import FieldMesh
 import magpad_board
 
@@ -26,6 +27,9 @@ DEFAULT_PROFILE = "default"
 NEAR_LIMIT_MG = 3800
 HIGH_BG_MG = 1000
 CSV_HEADERS = ("pass", "position", "x_mm", "y_mm", "time_ms", "Bx_mG", "By_mG", "Bz_mG")
+# How positions between the recorded marks are found: straight from the marks, or through a dipole model.
+MESH, DIPOLE = "mesh", "dipole"
+INTERPOLATIONS = (MESH, DIPOLE)
 logger = logging.getLogger(__name__)
 
 
@@ -40,6 +44,15 @@ class CalibrationProfile:
     lift_on: float = magpad_board.DEFAULT_LIFT_ON
     lift_off: float = magpad_board.DEFAULT_LIFT_OFF
     flipped: bool = False
+    interpolation: str = MESH
+    # The fitted magnet when the dipole model is in use. `marks` and `estimate` then hold the denser grid
+    # sampled through it, while `grid` stays the recorded one.
+    dipole: dipole_model.DipoleModel | None = dataclass_field(default=None, compare=False, repr=False)
+
+    @property
+    def matches_builtin(self) -> bool:
+        """Whether firmware built with the default CSV already holds these marks."""
+        return self.id == DEFAULT_PROFILE and not self.flipped and self.dipole is None
 
     @cached_property
     def board_blob(self) -> bytes:
@@ -57,13 +70,27 @@ class CalibrationProfile:
             "flipped": self.flipped,
             "editable": self.id != DEFAULT_PROFILE,
             "gridSize": self.grid.size,
+            "interpolation": self.interpolation,
+            "dipole": self.dipole.describe() if self.dipole else None,
         }
 
 
-def build_profile(profile_id: str, name: str, csv_data: str, flipped: bool = False) -> CalibrationProfile:
+def position_marks(calibration: dict[Point, Field], background: Field | None,
+                   interpolation: str) -> tuple[dict[Point, Field], dipole_model.DipoleModel | None]:
+    """The marks positions are estimated from. The recorded ones when a dipole does not fit them."""
+    if interpolation not in INTERPOLATIONS:
+        raise ValueError("Unknown interpolation method")
+    refined = dipole_model.interpolate(calibration, background) if interpolation == DIPOLE else None
+    return refined if refined is not None else (calibration, None)
+
+
+def build_profile(profile_id: str, name: str, csv_data: str, flipped: bool = False,
+                  interpolation: str = MESH) -> CalibrationProfile:
     try:
         calibration = read_calibration(io.StringIO(csv_data.lstrip("\ufeff")))
-        estimate = FieldMesh(calibration)
+        background = read_background(io.StringIO(csv_data.lstrip("\ufeff")))
+        marks, dipole = position_marks(calibration, background, interpolation)
+        estimate = FieldMesh(marks)
     except (KeyError, TypeError, ValueError, csv.Error) as error:
         raise ValueError("請匯入完整的 N×N 校正 CSV（每邊 3 到 12 點），包含背景及每個校正點各 20 筆資料。") from error
     if not estimate.triangles:
@@ -71,7 +98,8 @@ def build_profile(profile_id: str, name: str, csv_data: str, flipped: bool = Fal
     validation = list(read_validation(io.StringIO(csv_data.lstrip("\ufeff"))).values())
     lift_on, lift_off = magpad_board.lift_thresholds(estimate, validation)
     return CalibrationProfile(profile_id, name, csv_data, estimate, Grid.from_points(calibration),
-                              tuple(calibration.items()), lift_on, lift_off, flipped=flipped)
+                              tuple(marks.items()), lift_on, lift_off, flipped=flipped,
+                              interpolation=interpolation, dipole=dipole)
 
 
 def _canonical(points: dict[Point, Field]) -> dict[Point, Field]:
@@ -101,8 +129,9 @@ def evaluate_grid_validation(
     cal_points: dict[Point, Field],
     val_background: Field,
     val_points: dict[Point, Field],
+    interpolation: str = MESH,
 ) -> dict[str, Any]:
-    """Evaluate held-out Pass 2 points at the cell centers against an N×N FieldMesh."""
+    """Evaluate held-out Pass 2 points at the cell centers against the grid's position estimator."""
     cal_points, val_points = _canonical(cal_points), _canonical(val_points)
     grid = _grid_of(cal_points)
     expected_cal = set(grid.points())
@@ -112,9 +141,9 @@ def evaluate_grid_validation(
         raise ValueError("驗證點必須位於校正網格的格子中心。")
 
     cal_deltas = {pt: tuple(m - b for m, b in zip(cal_points[pt], background)) for pt in expected_cal}
-    mesh = FieldMesh(cal_deltas)
+    mesh = FieldMesh(position_marks(cal_deltas, background, interpolation)[0])
     bg2_cal_deltas = {pt: tuple(m - b for m, b in zip(cal_points[pt], val_background)) for pt in expected_cal}
-    bg2_mesh = FieldMesh(bg2_cal_deltas)
+    bg2_mesh = FieldMesh(position_marks(bg2_cal_deltas, val_background, interpolation)[0])
 
     per_point: list[dict[str, float]] = []
     errs: list[float] = []
@@ -157,7 +186,7 @@ def evaluate_grid_validation(
     }
 
 
-def parse_profile_grid(csv_data: str) -> dict[str, Any]:
+def parse_profile_grid(csv_data: str, interpolation: str = MESH) -> dict[str, Any]:
     rows = list(csv.DictReader(io.StringIO(csv_data.lstrip("\ufeff"))))
     bg1_samples: list[Field] = []
     bg2_samples: list[Field] = []
@@ -210,7 +239,7 @@ def parse_profile_grid(csv_data: str) -> dict[str, Any]:
     validation: dict[str, Any] | None = None
     per_point_map: dict[Point, dict[str, float]] = {}
     if val_means and bg2 is not None and len(cal_samples) == grid.size * grid.size:
-        validation = evaluate_grid_validation(bg1, cal_means, bg2, val_means)
+        validation = evaluate_grid_validation(bg1, cal_means, bg2, val_means, interpolation)
         per_point_map = {(item["x"], item["y"]): item for item in validation["perPoint"]}
 
     validation_points: list[dict[str, Any]] = []
@@ -390,13 +419,20 @@ class CalibrationLibrary:
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
             flipped = set(saved.get("flipped", []))
-            profiles = {DEFAULT_PROFILE: replace(default, flipped=DEFAULT_PROFILE in flipped)}
+            dipole = set(saved.get("dipole", []))
+
+            def method(profile_id: str) -> str:
+                return DIPOLE if profile_id in dipole else MESH
+
+            profiles = {DEFAULT_PROFILE: build_profile(DEFAULT_PROFILE, default.name, default.csv_data,
+                                                       DEFAULT_PROFILE in flipped, method(DEFAULT_PROFILE))}
             for entry in saved["profiles"]:
                 profile_id, name, csv_data = entry["id"], entry["name"], entry["csv"]
                 if (not all(isinstance(value, str) for value in (profile_id, name, csv_data))
                         or profile_id in profiles):
                     raise ValueError("Invalid saved calibration profile")
-                profiles[profile_id] = build_profile(profile_id, name, csv_data, flipped=profile_id in flipped)
+                profiles[profile_id] = build_profile(profile_id, name, csv_data, profile_id in flipped,
+                                                     method(profile_id))
             selections = {player: profile_id for player, profile_id in saved["selections"].items()
                           if player in ("P1", "P2", "P3") and profile_id in profiles}
             self.profiles, self.selections = profiles, selections
@@ -415,6 +451,7 @@ class CalibrationLibrary:
                          for profile in profiles.values() if profile.id != DEFAULT_PROFILE],
             "selections": selections,
             "flipped": [profile.id for profile in profiles.values() if profile.flipped],
+            "dipole": [profile.id for profile in profiles.values() if profile.interpolation == DIPOLE],
         }
         temp_path: Path | None = None
         try:
@@ -449,6 +486,7 @@ class CalibrationLibrary:
         flipped: bool = False,
         val_background: Field | None = None,
         val_points: dict[Point, Field] | None = None,
+        interpolation: str = MESH,
     ) -> CalibrationProfile:
         clean_name = self._validate_name(name)
         csv_data = build_csv_from_grid(
@@ -457,7 +495,7 @@ class CalibrationLibrary:
             val_background=val_background,
             val_points=val_points,
         )
-        profile = build_profile(uuid4().hex, clean_name, csv_data, flipped=flipped)
+        profile = build_profile(uuid4().hex, clean_name, csv_data, flipped, interpolation)
         self.save({**self.profiles, profile.id: profile}, self.selections)
         return profile
 
@@ -466,7 +504,7 @@ class CalibrationLibrary:
         return {
             **profile.summary(),
             "csv": profile.csv_data,
-            **parse_profile_grid(profile.csv_data),
+            **parse_profile_grid(profile.csv_data, profile.interpolation),
         }
 
     def update(
@@ -514,7 +552,7 @@ class CalibrationLibrary:
                 val_points=val_points,
                 clear_validation=clear_validation,
             )
-            updated = build_profile(profile_id, next_name, next_csv, flipped=next_flipped)
+            updated = build_profile(profile_id, next_name, next_csv, next_flipped, current.interpolation)
         else:
             updated = replace(current, name=next_name, flipped=next_flipped)
 
@@ -548,6 +586,13 @@ class CalibrationLibrary:
         profile = self.profiles[profile_id]
         if profile.flipped != flipped:
             profile = replace(profile, flipped=flipped)
+            self.save({**self.profiles, profile_id: profile}, self.selections)
+        return profile
+
+    def set_interpolation(self, profile_id: str, interpolation: str) -> CalibrationProfile:
+        profile = self.profiles[profile_id]
+        if profile.interpolation != interpolation:
+            profile = build_profile(profile.id, profile.name, profile.csv_data, profile.flipped, interpolation)
             self.save({**self.profiles, profile_id: profile}, self.selections)
         return profile
 

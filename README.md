@@ -59,9 +59,13 @@ Calibrations are saved as named profiles under **定位校正檔**. You can impo
 
 Use **磁鐵翻面** for a profile when the magnet faces the sensor with the opposite polarity from the one used at the calibration marks. Arcade reverses the background-corrected field before estimating position and saves the toggle with that profile.
 
+Turn on **偶極模型內插** for a profile to estimate positions between its marks with a model of the magnet, instead of straight lines between the marks. Recording a grid is unchanged. Arcade fits a point dipole to the recorded marks: the magnet's height, where the sensor sits under the grid, the magnet's strength and tilt, and how the sensor is turned. It interpolates what the model misses at each mark, then samples the result on a 12×12 grid over the same area. Positions on the PC and on the board both come from that grid, and so do the test-point errors and the lift threshold. Under the switch, the page shows where the fit puts the sensor, the magnet's height, and how far the model is from the marks. If the marks are more than 15% away from any dipole, the page says so and the profile keeps using its recorded marks. The setting is saved with the profile and is off by default.
+
+On the recorded 8×8 capture, a calibration from every other mark (4×4) places the skipped marks with a median error of 1.0 mm from the marks alone and 0.5 mm through the model. It does not help with placing the magnet differently from one pass to the next. The model also knows where the sensor's Z axis reaches the end of its ±4 G range, which happens at the marks nearest the sensor in two of the recorded captures.
+
 ### Where the position is computed
 
-With current Live firmware (USB or BLE), Arcade uploads the selected profile to the board, and the STM32 estimates the position with it. The board keeps the upload in flash, so it survives power cycles and is still there for `live_trace.py --board`. Arcade checks once a second which calibration the board holds and uploads again only when the player's profile, its 磁鐵翻面 setting, or its points change. A 5×5 upload is under 200 bytes and an 8×8 is 424.
+With current Live firmware (USB or BLE), Arcade uploads the selected profile to the board, and the STM32 estimates the position with it. The board keeps the upload in flash, so it survives power cycles and is still there for `live_trace.py --board`. Arcade checks once a second which calibration the board holds and uploads again only when the player's profile, its 磁鐵翻面 or 偶極模型內插 setting, or its points change. A 5×5 upload is under 200 bytes and an 8×8 is 424. With 偶極模型內插 on, every upload is a 12×12 grid of 920 bytes.
 
 Until the board confirms the upload, and whenever the board cannot take it, Arcade computes the position on the PC from the raw field instead. This also applies with the raw firmware and with Live firmware built before this feature. The Controller page shows which one is in use.
 
@@ -171,9 +175,9 @@ Measure the background once more after flashing. A calibration uploaded from Arc
 | `calibration/grid-8x8-stm32-box.csv` | 8×8 at ±30 mm, magnet on the STM32 box (December 17). No test points yet. |
 | `calibration/grid-30mm-run1.csv` | Earlier 3×3 feasibility run (±30 mm) |
 
-## Compare mesh and KNN accuracy
+## Compare mesh, dipole and KNN accuracy
 
-Run both estimators offline on the same capture, of any grid size. Use the bundled run below or substitute your new CSV.
+Run the estimators offline on the same capture, of any grid size. `dipole` is the mesh on the 12×12 grid that 偶極模型內插 builds from the marks. Use the bundled run below or substitute your new CSV.
 
 ```sh
 python3 compare_estimators.py calibration/grid-5x5-run1.csv
@@ -191,7 +195,8 @@ The first comparison uses all calibration marks and scores the separately record
 | [live_trace.py](live_trace.py) | GTK trace viewer. `--board` for Live USB firmware, `--ble ADDRESS` for BLE, no option for raw firmware with PC-side estimation. |
 | [live_field.py](live_field.py) | Shows raw Bx, By, and Bz in the terminal with the raw firmware. Use it to check magnet orientation and range. |
 | [grid_check.py](grid_check.py) | Records calibration grids. `--grid N` (4 to 12) records an N×N calibration map and measures error at cell centers; the default 3×3 test checks repeatability. |
-| [compare_estimators.py](compare_estimators.py) | Compares mesh and KNN accuracy on a recorded grid. |
+| [compare_estimators.py](compare_estimators.py) | Compares mesh, dipole and KNN accuracy on a recorded grid. |
+| [dipole_model.py](dipole_model.py) | Fits a point dipole to recorded marks and resamples them on a 12×12 grid (偶極模型內插). `python3 test_dipole_model.py` runs its checks. |
 | [calibration_data.py](calibration_data.py), [field_mesh.py](field_mesh.py) | Calibration CSV loader and the Python reference mesh estimator. The on-board C version is in [estimator.c](firmware/estimator.c). |
 | [magpad_board.py](magpad_board.py) | Calibration upload format, command frames, board status, and lift detection, matching the firmware. |
 | [magpad_serial.py](magpad_serial.py), [magpad_ble.py](magpad_ble.py) | USB serial and Bluetooth helpers used by the desktop tools. |

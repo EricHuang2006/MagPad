@@ -26,7 +26,6 @@ from starlette.websockets import WebSocketState
 from arcade_calibration import (
     CalibrationLibrary,
     CalibrationProfile,
-    DEFAULT_PROFILE,
     NEAR_LIMIT_MG,
     RawTracker,
     evaluate_grid_validation,
@@ -427,7 +426,7 @@ class ArcadeController:
                 state, x, y = self.raw.position(profile)
                 token = self.frame.token if self.frame else self.raw.token
                 self.frame = Frame(token, state, x, y, self.latest_raw)
-            elif self.unified and (profile.id != DEFAULT_PROFILE or profile.flipped):
+            elif self.unified and not profile.matches_builtin:
                 token = self.frame.token if self.frame else 0
                 self.frame = Frame(token, 0, 0, 0, self.latest_raw)
 
@@ -445,8 +444,7 @@ class ArcadeController:
             if frame.tick is None or frame.tick != self.raw.tick:
                 tick_val = frame.tick if frame.tick is not None else int(time.monotonic() * 1000) & 0xFFFFFFFF
                 host_state, host_x, host_y = self.raw.update(tick_val, frame.raw, self.profile)
-                if not self.board_in_sync and (self.board is not None or self.profile.id != DEFAULT_PROFILE
-                                               or self.profile.flipped):
+                if not self.board_in_sync and (self.board is not None or not self.profile.matches_builtin):
                     if self.raw.background is not None or self.raw.measuring is not None:
                         frame = Frame(frame.token, host_state, host_x, host_y, frame.raw, frame.tick)
                     else:
@@ -527,7 +525,7 @@ class ArcadeController:
             return "board"
         if self.board is not None:
             return "syncing" if self.board_sync is not None and not self.board_sync.done() else "host"
-        if self.unified and self.profile.id == DEFAULT_PROFILE and not self.profile.flipped:
+        if self.unified and self.profile.matches_builtin:
             return "board"
         return "host"
 
@@ -555,6 +553,8 @@ class ArcadeController:
             "rawBz": raw_vals[2] if raw_vals is not None else None,
             "profileId": self.profile.id,
             "profileFlipped": self.profile.flipped,
+            "profileInterpolation": self.profile.interpolation,
+            "profileDipole": self.profile.dipole.describe() if self.profile.dipole else None,
             "label": self.device.port if self.device else self.ble_label,
             "state": state,
             "hasFrame": self.last_token is not None,
@@ -599,6 +599,10 @@ class CalibrationOrientation(BaseModel):
     flipped: bool
 
 
+class CalibrationInterpolation(BaseModel):
+    interpolation: Literal["mesh", "dipole"]
+
+
 class GridPointInput(BaseModel):
     x: float
     y: float
@@ -619,6 +623,7 @@ class GridCalibrationUpdate(BaseModel):
 class NewGridCalibration(BaseModel):
     name: str = Field(min_length=1, max_length=50)
     flipped: bool = False
+    interpolation: Literal["mesh", "dipole"] = "mesh"
     background: tuple[float, float, float]
     points: list[GridPointInput]
     validationBackground: tuple[float, float, float] | None = None
@@ -630,6 +635,7 @@ class EvaluateValidationRequest(BaseModel):
     points: list[GridPointInput]
     validationBackground: tuple[float, float, float]
     validationPoints: list[GridPointInput]
+    interpolation: Literal["mesh", "dipole"] = "mesh"
 
 
 class CaptureRequest(BaseModel):
@@ -804,13 +810,33 @@ async def set_calibration_orientation(
         return profile.summary()
 
 
+@app.post("/api/calibrations/{profile_id}/interpolation")
+async def set_calibration_interpolation(
+    request: Request, profile_id: str, body: CalibrationInterpolation,
+) -> dict[str, Any]:
+    require_local_origin(request)
+    async with lobby.lock:
+        try:
+            profile = lobby.calibrations.set_interpolation(profile_id, body.interpolation)
+        except KeyError as error:
+            raise HTTPException(404, "找不到這個校正檔。") from error
+        except OSError as error:
+            logger.error("Could not save calibration interpolation: %s", error)
+            raise HTTPException(500, "無法儲存內插方式。") from error
+        for seat in lobby.players.values():
+            if seat.profile.id == profile_id:
+                seat.select_profile(profile)
+        return profile.summary()
+
+
 @app.post("/api/calibrations/evaluate")
 async def evaluate_calibration_validation(request: Request, body: EvaluateValidationRequest) -> dict[str, Any]:
     require_local_origin(request)
     cal_points: dict[GridPoint, MagField] = {(float(p.x), float(p.y)): p.raw for p in body.points}
     val_points: dict[GridPoint, MagField] = {(float(p.x), float(p.y)): p.raw for p in body.validationPoints}
     try:
-        return evaluate_grid_validation(body.background, cal_points, body.validationBackground, val_points)
+        return evaluate_grid_validation(body.background, cal_points, body.validationBackground, val_points,
+                                        body.interpolation)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
@@ -833,6 +859,7 @@ async def add_grid_calibration(request: Request, body: NewGridCalibration) -> di
                 flipped=body.flipped,
                 val_background=body.validationBackground,
                 val_points=val_points,
+                interpolation=body.interpolation,
             )
             return lobby.calibrations.get_detail(profile.id)
         except ValueError as error:
