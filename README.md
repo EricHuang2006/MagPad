@@ -2,6 +2,8 @@
 
 MagPad tracks a magnet sliding over a pad above an STM32L475 board, using the board's LIS3MDL magnetometer, and uses the position to control games. This guide covers the PC side. Build, flash and wire-format details are in the [firmware guide](firmware/README.md).
 
+**Video:** [MagPad on YouTube](https://www.youtube.com/watch?v=M-3jxor4IAM)
+
 Run the commands below from this directory (`main`). Connect the board through its ST-LINK USB connector. The examples use `/dev/ttyACM0` on Linux and `COM5` on Windows. Only one program can use the board's port at a time, so close the viewer or disconnect it in Arcade before starting another tool.
 
 ## Which firmware to flash
