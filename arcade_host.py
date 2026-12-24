@@ -50,8 +50,8 @@ BLE_UNIFIED_PACKET = Struct("<IIBBhhhhh")
 BOARD_SAMPLE_HZ = 80
 Player = Literal["P1", "P2", "P3"]
 Transport = Literal["usb", "ble", "mouse"]
-ControllerState = dict[str, str | int | float | bool | None]
-LobbyState = dict[str, str | int | float | bool | None | list[ControllerState]]
+ControllerState = dict[str, Any]
+LobbyState = dict[str, Any]
 logger = logging.getLogger(__name__)
 
 
