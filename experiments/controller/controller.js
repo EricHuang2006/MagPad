@@ -15,6 +15,8 @@ const FULL_SCALE_MG = 4000;
 const HIGH_BG_MG = 1000;
 const TRAIL_SAMPLE_MS = 30;
 const TRAIL_MIN_MOVEMENT_MM = 0.1;
+// Lets motion smoothing reach the landing spot before a new line starts.
+const TRAIL_LANDING_MS = 150;
 const SOURCE_TEXT = {builtin: '韌體內建', saved: '已存入快閃記憶體', ram: '未存檔'};
 
 const lobby = await findHostLobby();
@@ -123,6 +125,7 @@ let evalTimer = null;
 const trailSegments = [];
 let trailPad = null;
 let trailAnchor = null;
+let trailLiftedAt = -Infinity;
 
 document.addEventListener('visibilitychange', () => { trailAnchor = null; });
 
@@ -1068,7 +1071,7 @@ function trailCoordinates({x, y}) {
   return `${plotCoordinate(x).toFixed(2)} ${plotCoordinate(-y).toFixed(2)}`;
 }
 
-function renderTrail(now, position) {
+function renderTrail(now, position, lifted) {
   const activePad = trailEnabled.checked && studioState.tab === 'live' ? pad : null;
   if (activePad !== trailPad) {
     trailPad = activePad;
@@ -1078,6 +1081,8 @@ function renderTrail(now, position) {
   }
   if (!activePad) return;
 
+  if (lifted) trailLiftedAt = now;
+
   let changed = false;
   const cutoff = now - Number(trailDuration.value) * 1000;
   while (trailSegments.length && trailSegments[0].at <= cutoff) {
@@ -1085,7 +1090,7 @@ function renderTrail(now, position) {
     changed = true;
   }
 
-  if (!position) {
+  if (!position || now - trailLiftedAt < TRAIL_LANDING_MS) {
     trailAnchor = null;
   } else if (!trailAnchor) {
     trailAnchor = {...position, at: now};
@@ -1170,10 +1175,11 @@ function render(now) {
   setText(y, position ? position.y.toFixed(2) : '—');
 
   renderFieldMonitor(now);
-  renderTrail(now, position);
+  const lifted = Boolean(lobby && pad.snapshot.lifted);
+  renderTrail(now, position, lifted);
 
   marker.hidden = !tracking;
-  marker.dataset.lifted = String(Boolean(lobby && pad.snapshot.lifted));
+  marker.dataset.lifted = String(lifted);
   if (lobby) renderBoardInfo(now);
   if (position) {
     marker.style.left = `${plotCoordinate(position.x)}%`;
