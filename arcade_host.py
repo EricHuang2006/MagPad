@@ -541,6 +541,7 @@ class ArcadeController:
         calibrating = self.pending_token is not None or state == 1
         raw_fresh = self.latest_raw is not None and (time.monotonic() - self.latest_raw_at) < 0.5
         raw_vals = self.latest_raw if raw_fresh and self.latest_raw is not None else None
+        hover = self.raw.hover if self.raw is not None else None
         return {
             "version": 1,
             "player": self.player,
@@ -555,12 +556,17 @@ class ArcadeController:
             "profileFlipped": self.profile.flipped,
             "profileInterpolation": self.profile.interpolation,
             "profileDipole": self.profile.dipole.describe() if self.profile.dipole else None,
+            "profileHover": self.profile.hover,
+            "profileHoverModel": self.profile.surface.model.describe() if self.profile.surface else None,
             "label": self.device.port if self.device else self.ble_label,
             "state": state,
             "hasFrame": self.last_token is not None,
             "fresh": fresh,
             "tracking": fresh and state in (3, LIFTED) and not calibrating,
             "lifted": fresh and state == LIFTED and not calibrating,
+            # While lifted, x and y stay at the spot the magnet left. This is where it is now, when known.
+            "hover": {"x": round(hover[0], 2), "y": round(hover[1], 2), "height": round(hover[2], 1)}
+            if hover is not None and fresh and state == LIFTED and not calibrating else None,
             "lift": round(self.raw.lift, 3) if self.raw is not None and self.raw.lift is not None else None,
             "liftThreshold": self.profile.lift_on,
             "calibrationOn": self.calibration_location(),
@@ -601,6 +607,10 @@ class CalibrationOrientation(BaseModel):
 
 class CalibrationInterpolation(BaseModel):
     interpolation: Literal["mesh", "dipole"]
+
+
+class CalibrationHover(BaseModel):
+    hover: bool
 
 
 class GridPointInput(BaseModel):
@@ -823,6 +833,23 @@ async def set_calibration_interpolation(
         except OSError as error:
             logger.error("Could not save calibration interpolation: %s", error)
             raise HTTPException(500, "無法儲存內插方式。") from error
+        for seat in lobby.players.values():
+            if seat.profile.id == profile_id:
+                seat.select_profile(profile)
+        return profile.summary()
+
+
+@app.post("/api/calibrations/{profile_id}/hover")
+async def set_calibration_hover(request: Request, profile_id: str, body: CalibrationHover) -> dict[str, Any]:
+    require_local_origin(request)
+    async with lobby.lock:
+        try:
+            profile = lobby.calibrations.set_hover(profile_id, body.hover)
+        except KeyError as error:
+            raise HTTPException(404, "找不到這個校正檔。") from error
+        except OSError as error:
+            logger.error("Could not save calibration hover setting: %s", error)
+            raise HTTPException(500, "無法儲存懸空定位設定。") from error
         for seat in lobby.players.values():
             if seat.profile.id == profile_id:
                 seat.select_profile(profile)

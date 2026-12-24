@@ -30,6 +30,13 @@ CSV_HEADERS = ("pass", "position", "x_mm", "y_mm", "time_ms", "Bx_mG", "By_mG", 
 # How positions between the recorded marks are found: straight from the marks, or through a dipole model.
 MESH, DIPOLE = "mesh", "dipole"
 INTERPOLATIONS = (MESH, DIPOLE)
+# A lifted magnet's position is accepted when the model comes this close to the reading (as a share of the
+# field), lands within this many half-ranges of the pad's center, and is no higher than this many times the
+# magnet's height on the pad.
+HOVER_MAX_MISS = 0.05
+HOVER_REACH = 1.5
+HOVER_CEILING = 2.0
+HOVER_START_MM = 10.0
 logger = logging.getLogger(__name__)
 
 
@@ -48,6 +55,10 @@ class CalibrationProfile:
     # The fitted magnet when the dipole model is in use. `marks` and `estimate` then hold the denser grid
     # sampled through it, while `grid` stays the recorded one.
     dipole: dipole_model.DipoleModel | None = dataclass_field(default=None, compare=False, repr=False)
+    # Whether to estimate where a lifted magnet is, and the fitted magnet that does it. None when the marks
+    # are not close enough to a dipole. Only the PC uses it, so it does not change what the board holds.
+    hover: bool = False
+    surface: dipole_model.Surface | None = dataclass_field(default=None, compare=False, repr=False)
 
     @property
     def matches_builtin(self) -> bool:
@@ -72,6 +83,8 @@ class CalibrationProfile:
             "gridSize": self.grid.size,
             "interpolation": self.interpolation,
             "dipole": self.dipole.describe() if self.dipole else None,
+            "hover": self.hover,
+            "hoverModel": self.surface.model.describe() if self.surface else None,
         }
 
 
@@ -84,13 +97,20 @@ def position_marks(calibration: dict[Point, Field], background: Field | None,
     return refined if refined is not None else (calibration, None)
 
 
+def hover_surface(calibration: dict[Point, Field], background: Field | None) -> dipole_model.Surface | None:
+    """The fitted magnet for locating a lifted magnet; None when the marks are not close enough to a dipole."""
+    surface = dipole_model.surface(calibration, background)
+    return surface if surface is not None and surface.model.relative <= dipole_model.MAX_HOVER_RESIDUAL else None
+
+
 def build_profile(profile_id: str, name: str, csv_data: str, flipped: bool = False,
-                  interpolation: str = MESH) -> CalibrationProfile:
+                  interpolation: str = MESH, hover: bool = False) -> CalibrationProfile:
     try:
         calibration = read_calibration(io.StringIO(csv_data.lstrip("\ufeff")))
         background = read_background(io.StringIO(csv_data.lstrip("\ufeff")))
         marks, dipole = position_marks(calibration, background, interpolation)
         estimate = FieldMesh(marks)
+        surface = hover_surface(calibration, background) if hover else None
     except (KeyError, TypeError, ValueError, csv.Error) as error:
         raise ValueError("請匯入完整的 N×N 校正 CSV（每邊 3 到 12 點），包含背景及每個校正點各 20 筆資料。") from error
     if not estimate.triangles:
@@ -99,7 +119,7 @@ def build_profile(profile_id: str, name: str, csv_data: str, flipped: bool = Fal
     lift_on, lift_off = magpad_board.lift_thresholds(estimate, validation)
     return CalibrationProfile(profile_id, name, csv_data, estimate, Grid.from_points(calibration),
                               tuple(marks.items()), lift_on, lift_off, flipped=flipped,
-                              interpolation=interpolation, dipole=dipole)
+                              interpolation=interpolation, dipole=dipole, hover=hover, surface=surface)
 
 
 def _canonical(points: dict[Point, Field]) -> dict[Point, Field]:
@@ -420,19 +440,21 @@ class CalibrationLibrary:
             saved = json.loads(path.read_text(encoding="utf-8"))
             flipped = set(saved.get("flipped", []))
             dipole = set(saved.get("dipole", []))
+            hover = set(saved.get("hover", []))
 
             def method(profile_id: str) -> str:
                 return DIPOLE if profile_id in dipole else MESH
 
             profiles = {DEFAULT_PROFILE: build_profile(DEFAULT_PROFILE, default.name, default.csv_data,
-                                                       DEFAULT_PROFILE in flipped, method(DEFAULT_PROFILE))}
+                                                       DEFAULT_PROFILE in flipped, method(DEFAULT_PROFILE),
+                                                       DEFAULT_PROFILE in hover)}
             for entry in saved["profiles"]:
                 profile_id, name, csv_data = entry["id"], entry["name"], entry["csv"]
                 if (not all(isinstance(value, str) for value in (profile_id, name, csv_data))
                         or profile_id in profiles):
                     raise ValueError("Invalid saved calibration profile")
                 profiles[profile_id] = build_profile(profile_id, name, csv_data, profile_id in flipped,
-                                                     method(profile_id))
+                                                     method(profile_id), profile_id in hover)
             selections = {player: profile_id for player, profile_id in saved["selections"].items()
                           if player in ("P1", "P2", "P3") and profile_id in profiles}
             self.profiles, self.selections = profiles, selections
@@ -452,6 +474,7 @@ class CalibrationLibrary:
             "selections": selections,
             "flipped": [profile.id for profile in profiles.values() if profile.flipped],
             "dipole": [profile.id for profile in profiles.values() if profile.interpolation == DIPOLE],
+            "hover": [profile.id for profile in profiles.values() if profile.hover],
         }
         temp_path: Path | None = None
         try:
@@ -552,7 +575,8 @@ class CalibrationLibrary:
                 val_points=val_points,
                 clear_validation=clear_validation,
             )
-            updated = build_profile(profile_id, next_name, next_csv, next_flipped, current.interpolation)
+            updated = build_profile(profile_id, next_name, next_csv, next_flipped, current.interpolation,
+                                    current.hover)
         else:
             updated = replace(current, name=next_name, flipped=next_flipped)
 
@@ -592,7 +616,16 @@ class CalibrationLibrary:
     def set_interpolation(self, profile_id: str, interpolation: str) -> CalibrationProfile:
         profile = self.profiles[profile_id]
         if profile.interpolation != interpolation:
-            profile = build_profile(profile.id, profile.name, profile.csv_data, profile.flipped, interpolation)
+            profile = build_profile(profile.id, profile.name, profile.csv_data, profile.flipped, interpolation,
+                                    profile.hover)
+            self.save({**self.profiles, profile_id: profile}, self.selections)
+        return profile
+
+    def set_hover(self, profile_id: str, hover: bool) -> CalibrationProfile:
+        profile = self.profiles[profile_id]
+        if profile.hover != hover:
+            profile = build_profile(profile.id, profile.name, profile.csv_data, profile.flipped,
+                                    profile.interpolation, hover)
             self.save({**self.profiles, profile_id: profile}, self.selections)
         return profile
 
@@ -622,6 +655,9 @@ class RawTracker:
         self.measuring: list[Field] | None = None
         self.positions: deque[Point] = deque(maxlen=3)
         self.lift: float | None = None
+        # Where a lifted magnet is over the pad and how high (x, y, height in mm), when the profile can tell.
+        self.hover: tuple[float, float, float] | None = None
+        self.hover_start: tuple[float, float, float] | None = None
         self.detector = magpad_board.LiftDetector(magpad_board.DEFAULT_LIFT_ON, magpad_board.DEFAULT_LIFT_OFF)
 
     def measure(self, token: int) -> None:
@@ -631,6 +667,7 @@ class RawTracker:
         self.positions.clear()
         self.detector.reset()
         self.lift = None
+        self.hover = self.hover_start = None
 
     def update(self, tick: int, sample: Field, profile: CalibrationProfile) -> tuple[int, float, float]:
         self.tick, self.sample = tick, sample
@@ -645,10 +682,28 @@ class RawTracker:
 
     def use_profile(self, profile: CalibrationProfile) -> None:
         self.positions.clear()
+        self.hover = self.hover_start = None
         self.detector = magpad_board.LiftDetector(profile.lift_on, profile.lift_off)
 
+    def locate_hover(self, profile: CalibrationProfile, field: Field, strength: float,
+                     located: Point) -> tuple[float, float, float] | None:
+        """Solve a lifted magnet's position and height, starting from the last solution while it stays lifted."""
+        surface = profile.surface
+        if (surface is None or self.sample is None
+                or any(abs(value) >= dipole_model.SENSOR_LIMIT_MG - 1 for value in self.sample)):
+            self.hover_start = None  # A component at the sensor's limit leaves the height open.
+            return None
+        (x, y, height), miss = surface.locate(field, self.hover_start or (*located, HOVER_START_MM))
+        reach = HOVER_REACH * profile.grid.half_range
+        if (miss > HOVER_MAX_MISS * strength or abs(x) > reach or abs(y) > reach
+                or height > HOVER_CEILING * surface.model.height):
+            self.hover_start = None
+            return None
+        self.hover_start = (x, y, height)
+        return x, y, max(0.0, height)
+
     def position(self, profile: CalibrationProfile) -> tuple[int, float, float]:
-        self.lift = None
+        self.lift = self.hover = None
         if self.measuring is not None:
             return 1, 0, 0
         if self.background is None or self.sample is None:
@@ -658,16 +713,20 @@ class RawTracker:
         if strength <= self.noise:
             self.positions.clear()
             self.detector.reset()
+            self.hover_start = None
             return 2, 0, 0
         if (self.detector.lift_on, self.detector.lift_off) != (profile.lift_on, profile.lift_off):
             self.use_profile(profile)
         field = (-fx, -fy, -fz) if profile.flipped else (fx, fy, fz)
         (x, y), residual = profile.estimate.locate(field)
         self.lift = residual / strength
-        lifted, (x, y) = self.detector.update(self.lift, (x, y))
+        located = (x, y)
+        lifted, (x, y) = self.detector.update(self.lift, located)
         if lifted:
             self.positions.clear()
+            self.hover = self.locate_hover(profile, field, strength, located)
             return 5, x, y
+        self.hover_start = None
         self.positions.append((x, y))
         if len(self.positions) == 3:
             x = median(point[0] for point in self.positions)

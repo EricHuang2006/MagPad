@@ -5,6 +5,10 @@ position to sensor reading: where the sensor sits under the grid and how far bel
 magnet's moment (3), and how the sensor's axes are turned against the grid's (3). They are fitted to the
 recorded marks. What the model misses at each mark is interpolated linearly between the marks, and the sum
 is sampled on a denser grid that FieldMesh and the board use like any recorded calibration.
+
+The same model also says what the sensor reads with the magnet held above the pad. One reading has three
+components, and a magnet that stays level has three unknowns: where it is over the pad and how high.
+Surface.locate solves for them, which the mesh cannot do because it only knows the pad's own surface.
 """
 
 import itertools
@@ -18,6 +22,9 @@ from calibration_data import MAX_GRID_SIZE, Field, Point, mm
 
 SENSOR_LIMIT_MG = 4587  # The int16 limit at the firmware's 0.14 mG per count (±4 G range).
 MAX_RELATIVE_RESIDUAL = 0.15  # Above this the magnet is not dipole-like enough to trust the model.
+MAX_HOVER_RESIDUAL = 0.08  # Solving for the height as well needs a closer fit than interpolating on the pad.
+MIN_MAGNET_HEIGHT_MM = 5.0  # Above the sensor. A dipole reads the same from the mirrored spot below it.
+HOVER_TOLERANCE_MG = 0.05  # A height solve this close to the reading is finished.
 START_HEIGHTS_MM = (25.0, 40.0, 60.0, 90.0)
 STARTS = 3
 MAX_ITERATIONS = 60
@@ -92,15 +99,19 @@ class DipoleModel:
     rms: float  # Fit residual in mG.
     relative: float  # The residual as a fraction of the median field strength at the marks.
 
-    def field(self, x: float, y: float) -> Field:
-        dx, dy, h = x - self.sensor[0], y - self.sensor[1], self.height
+    def field(self, x: float, y: float, lift: float = 0.0, limited: bool = True) -> Field:
+        """The reading with the magnet `lift` mm above the spot (x, y) on the pad.
+
+        `limited` keeps it inside the sensor's range, as a real reading is.
+        """
+        dx, dy, h = x - self.sensor[0], y - self.sensor[1], self.height + lift
         mx, my, mz = self.moment
         d2 = dx * dx + dy * dy + h * h
         inv3 = d2 ** -1.5
         k = 3 * (mx * dx + my * dy + mz * h) / d2 * inv3
         pad = (k * dx - mx * inv3, k * dy - my * inv3, k * h - mz * inv3)
         reading = tuple(row[0] * pad[0] + row[1] * pad[1] + row[2] * pad[2] for row in self.rotation)
-        if self.low is None or self.high is None:
+        if not limited or self.low is None or self.high is None:
             return reading
         return tuple(min(hi, max(lo, v)) for v, lo, hi in zip(reading, self.low, self.high))
 
@@ -175,14 +186,19 @@ def _starts(points: list[Point], fields: list[Field], clipped: list[bool]) -> li
     return ranked[:STARTS]
 
 
-def _least_squares(residuals, start: list[float]) -> tuple[list[float], float]:
-    """Levenberg-Marquardt with a finite-difference Jacobian. Returns the parameters and the sum of squares."""
+def _least_squares(residuals, start: list[float], enough: float = 0.0) -> tuple[list[float], float]:
+    """Levenberg-Marquardt with a finite-difference Jacobian. Returns the parameters and the sum of squares.
+
+    Stops early once the sum of squares is down to `enough`.
+    """
     params, current = list(start), residuals(start)
     cost = sum(v * v for v in current)
     count, damping = len(params), 1e-3
     for _ in range(MAX_ITERATIONS):
+        if cost <= enough:
+            break
         columns = []
-        for i, step in enumerate(STEPS):
+        for i, step in enumerate(STEPS[:count]):
             moved = params[:]
             moved[i] += step
             columns.append([(b - a) / step for a, b in zip(current, residuals(moved))])
@@ -248,9 +264,50 @@ def _dense_axis(axis: tuple[float, ...], size: int) -> tuple[float, ...]:
     return tuple(mm(axis[0] + i * (axis[-1] - axis[0]) / (size - 1)) for i in range(size))
 
 
+@dataclass(frozen=True, eq=False)
+class Surface:
+    """A fitted magnet, and what the model misses at each recorded mark."""
+
+    model: DipoleModel
+    axis: tuple[float, ...]
+    missed: dict[Point, Field]
+
+    def correction(self, x: float, y: float) -> Field:
+        """What the model misses at a spot on the pad, from the four marks around it. Held at the grid's edges."""
+        axis, cells = self.axis, []
+        for value in (x, y):
+            i = min(len(axis) - 2, max(0, bisect_right(axis, value) - 1))
+            cells.append((i, min(1.0, max(0.0, (value - axis[i]) / (axis[i + 1] - axis[i])))))
+        (i, u), (j, v) = cells
+        corners = ((axis[i], axis[j], (1 - u) * (1 - v)), (axis[i + 1], axis[j], u * (1 - v)),
+                   (axis[i], axis[j + 1], (1 - u) * v), (axis[i + 1], axis[j + 1], u * v))
+        return tuple(sum(weight * self.missed[cx, cy][c] for cx, cy, weight in corners) for c in range(3))
+
+    def field(self, x: float, y: float, lift: float = 0.0) -> Field:
+        """The field with the magnet `lift` mm above the spot (x, y), as a sensor without a range limit reads it."""
+        model = self.model
+        fade = (model.height / (model.height + lift)) ** 3  # What the model misses weakens with height as the field does.
+        return tuple(a + fade * b for a, b in zip(model.field(x, y, lift, limited=False), self.correction(x, y)))
+
+    def locate(self, field: Field, start: tuple[float, float, float]) -> tuple[tuple[float, float, float], float]:
+        """The spot the magnet is over, its height above the pad, and how far in mG the model stays from the reading.
+
+        The magnet has to be level, as it was on the pad: a tilted one reads as a shifted position.
+        A reading with a component at the sensor's limit cannot be solved.
+        """
+        floor = MIN_MAGNET_HEIGHT_MM - self.model.height
+
+        def residuals(params: list[float]) -> list[float]:
+            if params[2] < floor:
+                return [1e9] * 3
+            return [a - b for a, b in zip(self.field(*params), field)]
+
+        params, cost = _least_squares(residuals, [start[0], start[1], max(start[2], floor)], HOVER_TOLERANCE_MG ** 2)
+        return (params[0], params[1], params[2]), math.sqrt(cost)
+
+
 @lru_cache(maxsize=32)
-def _interpolate(marks: tuple[tuple[Point, Field], ...], background: Field | None,
-                 size: int) -> tuple[tuple[tuple[Point, Field], ...], DipoleModel] | None:
+def _surface(marks: tuple[tuple[Point, Field], ...], background: Field | None) -> Surface | None:
     calibration = dict(marks)
     axis = tuple(sorted({x for x, _ in calibration}))
     if axis != tuple(sorted({y for _, y in calibration})) or len(calibration) != len(axis) ** 2 or len(axis) < 3:
@@ -261,24 +318,32 @@ def _interpolate(marks: tuple[tuple[Point, Field], ...], background: Field | Non
         return None
     if model is None or model.relative > MAX_RELATIVE_RESIDUAL:
         return None
+    missed = {point: tuple(a - b for a, b in zip(field, model.field(*point))) for point, field in calibration.items()}
+    return Surface(model, axis, missed)
+
+
+def _key(calibration: dict[Point, Field], background: Field | None):
+    marks = tuple(sorted(((mm(x), mm(y)), tuple(float(v) for v in field)) for (x, y), field in calibration.items()))
+    return marks, None if background is None else tuple(float(v) for v in background)
+
+
+def surface(calibration: dict[Point, Field], background: Field | None = None) -> Surface | None:
+    """The fitted magnet for these marks; None when a dipole does not describe them well enough."""
+    return _surface(*_key(calibration, background))
+
+
+@lru_cache(maxsize=32)
+def _interpolate(marks: tuple[tuple[Point, Field], ...], background: Field | None,
+                 size: int) -> tuple[tuple[tuple[Point, Field], ...], DipoleModel] | None:
+    fitted = _surface(marks, background)
+    if fitted is None:
+        return None
+    model, axis = fitted.model, fitted.axis
     if len(axis) >= size:
         return marks, model
-    missed = {point: tuple(a - b for a, b in zip(field, model.field(*point))) for point, field in calibration.items()}
-
-    def position(value: float) -> tuple[int, float]:
-        i = min(len(axis) - 2, max(0, bisect_right(axis, value) - 1))
-        return i, (value - axis[i]) / (axis[i + 1] - axis[i])
-
-    dense = []
-    for y in _dense_axis(axis, size):
-        j, v = position(y)
-        for x in _dense_axis(axis, size):
-            i, u = position(x)
-            corners = ((axis[i], axis[j], (1 - u) * (1 - v)), (axis[i + 1], axis[j], u * (1 - v)),
-                       (axis[i], axis[j + 1], (1 - u) * v), (axis[i + 1], axis[j + 1], u * v))
-            correction = [sum(weight * missed[cx, cy][c] for cx, cy, weight in corners) for c in range(3)]
-            dense.append(((x, y), tuple(a + b for a, b in zip(model.field(x, y), correction))))
-    return tuple(dense), model
+    dense = tuple(((x, y), tuple(a + b for a, b in zip(model.field(x, y), fitted.correction(x, y))))
+                  for y in _dense_axis(axis, size) for x in _dense_axis(axis, size))
+    return dense, model
 
 
 def interpolate(calibration: dict[Point, Field], background: Field | None = None,
@@ -288,8 +353,7 @@ def interpolate(calibration: dict[Point, Field], background: Field | None = None
     Returns None when a dipole does not describe the marks well enough; use the recorded marks then.
     A grid that already has `size` points per side is returned as recorded.
     """
-    key = tuple(sorted(((mm(x), mm(y)), tuple(float(v) for v in field)) for (x, y), field in calibration.items()))
-    result = _interpolate(key, None if background is None else tuple(float(v) for v in background), size)
+    result = _interpolate(*_key(calibration, background), size)
     if result is None:
         return None
     marks, model = result

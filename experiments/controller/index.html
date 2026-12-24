@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#141719">
   <title>MagPad 控制器工作室</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="controller.css?v=7">
+  <link rel="stylesheet" href="controller.css?v=8">
   <link rel="stylesheet" href="../shared/host-pad.css">
 </head>
 <body>
@@ -119,6 +119,7 @@
           </dl>
           <p id="compute-location" class="mono-note readout-note" hidden></p>
           <p id="lift-reading" class="mono-note readout-note" hidden></p>
+          <p id="hover-reading" class="mono-note readout-note" hidden></p>
         </section>
 
         <section id="calibration-panel" class="insp-section calibration-panel" aria-labelledby="calibration-title" hidden>
@@ -138,6 +139,11 @@
             <span>偶極模型內插</span>
           </label>
           <small id="calibration-dipole-help"></small>
+          <label class="profile-orientation">
+            <input id="calibration-hover" type="checkbox" aria-describedby="calibration-hover-help">
+            <span>懸空定位</span>
+          </label>
+          <small id="calibration-hover-help"></small>
           <details>
             <summary>匯入校正 CSV</summary>
             <form id="calibration-form">
@@ -241,6 +247,6 @@
     </aside>
   </main>
 </div>
-<script type="module" src="controller.js?v=7"></script>
+<script type="module" src="controller.js?v=8"></script>
 </body>
 </html>

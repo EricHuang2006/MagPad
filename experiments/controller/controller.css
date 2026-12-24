@@ -418,7 +418,7 @@ button:hover:enabled { filter: brightness(1.12); }
 #calibration-submit { margin-top: 10px; }
 #calibration-message { margin-top: 8px; }
 #calibration-message[data-error] { color: var(--warn); }
-#calibration-dipole-help[data-tone="warn"] { color: var(--warn); }
+#calibration-dipole-help[data-tone="warn"], #calibration-hover-help[data-tone="warn"] { color: var(--warn); }
 
 .motion-option {
   display: flex;

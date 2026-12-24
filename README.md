@@ -77,11 +77,22 @@ The board reports a magnet lifted off the pad as its own state (**磁鐵已抬�
 
 Detection compares each reading with the calibrated surface. The lift reading is how far the reading lies from that surface, as a fraction of the field strength. On the pad it stays low; lifting the magnet raises it. A profile with recorded test points gets a threshold just above its own test points' readings (between 0.10 and 0.60). Without test points the threshold is 0.25. Recording the test points of a calibration therefore makes lift detection more sensitive. In simulation at the platform's height, 0.25 corresponds to roughly a 7 mm lift. A noisy calibration can only detect larger lifts. Moving the magnet past the edge of the calibrated area also counts as lifted.
 
+Turn on **懸空定位** for a profile to also estimate where a lifted magnet is. The mesh only knows the pad's surface, so it cannot say. The dipole fitted to the profile's marks can: a reading has three components, and a level magnet has three unknowns, which are its spot over the pad and its height. The PC solves for them from the raw field on every sample while the magnet is lifted. This works with any firmware that sends the raw field and changes nothing on the board. The Controller page moves the marker to the estimate and shows it with the height under the coordinates. The reported `x` and `y` still stay where the magnet left the pad, so games that use a lift as a gesture behave as before; the estimate is sent beside them as `hover`.
+
+- The magnet has to stay level. Leaning it 5° moves the estimate by 2 to 3 mm, and 10° by 4 to 6 mm, in simulation.
+- The profile's marks have to be within 8% of a dipole, or the page says the position cannot be estimated.
+- A reading with an axis at the end of the sensor's ±4 G range gives no estimate.
+- With 偶極模型內插 also on, the estimate on the pad and the one in the air come from the same model, so they meet when the magnet lands.
+
+On the recorded 8×8 capture, fitted to every other mark, the solve places the skipped marks within 1.7 mm (median 0.6 mm) and reports their height as 0.2 ± 0.6 mm above the pad (3.2 mm at worst). No capture has the magnet off the pad, so accuracy in the air has only been simulated.
+
+A game reads the estimate with `pad.hover(now)`, which gives `{x, y, height}` in mm or `null`. Setting `pad.followHover = true` makes `pad.position(now)` follow it while the magnet is lifted.
+
 ### Games
 
 **Brick Rink** takes the first two assigned players in P1, P2, P3 order. With one player assigned, the CPU takes the second side. Move your magnet or mouse to position your striker.
 
-**River Run** uses the controller or mouse that selects **Launch boat**. The same player keeps control if the race is paused and resumed. Move left or right to steer and up or down to control speed. Lift the magnet, click the water, or press Space to jump over rocks. Three log jams block the whole river and are too tall for one jump: set the magnet down and lift it again while the boat is in the air to double jump.
+**River Run** uses the controller or mouse that selects **Launch boat**. The same player keeps control if the race is paused and resumed. Move left or right to steer and up or down to control speed. Lift the magnet, click the water, or press Space to jump over rocks. With 懸空定位 on for the player's profile, the boat keeps steering by the magnet's position during the jump and does not snap sideways when the magnet lands. Three log jams block the whole river and are too tall for one jump: set the magnet down and lift it again while the boat is in the air to double jump.
 
 ![River Run gameplay showing the boat dodging rocks and passing under the timber bridge](experiments/river-run/gameplay.gif)
 
@@ -198,7 +209,7 @@ The first comparison uses all calibration marks and scores the separately record
 | [live_field.py](live_field.py) | Shows raw Bx, By, and Bz in the terminal with the raw firmware. Use it to check magnet orientation and range. |
 | [grid_check.py](grid_check.py) | Records calibration grids. `--grid N` (4 to 12) records an N×N calibration map and measures error at cell centers; the default 3×3 test checks repeatability. |
 | [compare_estimators.py](compare_estimators.py) | Compares mesh, dipole and KNN accuracy on a recorded grid. |
-| [dipole_model.py](dipole_model.py) | Fits a point dipole to recorded marks and resamples them on a 12×12 grid (偶極模型內插). `python3 test_dipole_model.py` runs its checks. |
+| [dipole_model.py](dipole_model.py) | Fits a point dipole to recorded marks, resamples them on a 12×12 grid (偶極模型內插), and solves a lifted magnet's position and height (懸空定位). `python3 test_dipole_model.py` runs its checks. |
 | [calibration_data.py](calibration_data.py), [field_mesh.py](field_mesh.py) | Calibration CSV loader and the Python reference mesh estimator. The on-board C version is in [estimator.c](firmware/estimator.c). |
 | [magpad_board.py](magpad_board.py) | Calibration upload format, command frames, board status, and lift detection, matching the firmware. |
 | [magpad_serial.py](magpad_serial.py), [magpad_ble.py](magpad_ble.py) | USB serial and Bluetooth helpers used by the desktop tools. |

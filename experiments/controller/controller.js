@@ -20,6 +20,8 @@ const TRAIL_LANDING_MS = 150;
 const SOURCE_TEXT = {builtin: '韌體內建', saved: '已存入快閃記憶體', ram: '未存檔'};
 
 const lobby = await findHostLobby();
+// Show a lifted magnet where the host estimates it is, when the profile has 懸空定位 on.
+if (lobby) for (const player of lobby.players) player.followHover = true;
 let pad = lobby ? (lobby.players.find(player => player.port) ?? lobby.players[0]) : new MagPad();
 const supportsSerial = Boolean(lobby) || 'serial' in navigator;
 let range = PLAY_HALF_RANGE_MM; // half-width of the drawn plot, in mm
@@ -76,6 +78,9 @@ const profilePlayer = el('calibration-player');
 const profileFlipped = el('calibration-flipped');
 const profileDipole = el('calibration-dipole');
 const profileDipoleHelp = el('calibration-dipole-help');
+const profileHover = el('calibration-hover');
+const profileHoverHelp = el('calibration-hover-help');
+const hoverReading = el('hover-reading');
 const calibrationMode = el('calibration-mode');
 const profileForm = el('calibration-form');
 const profileSubmit = el('calibration-submit');
@@ -1027,6 +1032,17 @@ profileDipole.addEventListener('change', () => {
     return `「${profile.name}」改用偶極模型內插。`;
   });
 });
+profileHover.addEventListener('change', () => {
+  const hover = profileHover.checked;
+  void profileAction(async () => {
+    const id = encodeURIComponent(pad.snapshot.profileId);
+    const profile = await hostRequest(`calibrations/${id}/hover`, {hover});
+    lobby.update(await hostRequest('controller'));
+    if (!profile.hover) return `「${profile.name}」的懸空定位已關閉。`;
+    if (!profile.hoverModel) throw new Error(`「${profile.name}」的磁場和偶極模型差太多，無法估計懸空位置。`);
+    return `「${profile.name}」的懸空定位已啟用。`;
+  });
+});
 profileForm.addEventListener('submit', event => {
   event.preventDefault();
   void profileAction(async () => {
@@ -1061,6 +1077,15 @@ function renderProfiles() {
     : dipole ? `模型：感測器在 (${dipole.sensorX}, ${dipole.sensorY}) mm，磁鐵高 ${dipole.heightMm} mm，和校正點差 ${dipole.residualPercent}%。`
     : '這份校正的磁場和偶極模型差太多，仍使用網格內插。');
   profileDipoleHelp.dataset.tone = dipoleOn && !dipole ? 'warn' : '';
+  const hoverOn = Boolean(pad.snapshot.profileHover);
+  const hoverModel = pad.snapshot.profileHoverModel;
+  profileHover.disabled = profileBusy || !profileSelect.value;
+  if (!profileBusy) profileHover.checked = hoverOn;
+  setText(profileHoverHelp,
+    !hoverOn ? '磁鐵抬起時，用磁偶極模型估計它在板子上方的位置和高度（在電腦上計算）。'
+    : hoverModel ? `抬起時請讓磁鐵保持水平。模型和校正點差 ${hoverModel.residualPercent}%。`
+    : '這份校正檔的磁場和偶極模型差超過 8%，無法估計懸空位置。');
+  profileHoverHelp.dataset.tone = hoverOn && !hoverModel ? 'warn' : '';
   const mode = pad.snapshot.firmwareMode;
   setText(calibrationMode,
     !pad.port ? '尚未連接 MagPad，可先預覽、管理或編輯校正與驗證點。' :
@@ -1189,6 +1214,10 @@ function renderBoardInfo(now) {
     setText(liftReading, hasLift ? `離板指標 ${lift.toFixed(2)} · 抬起門檻 ${snap.liftThreshold.toFixed(2)}` : '');
     liftReading.dataset.tone = hasLift && snap.lifted ? 'warn' : '';
   }
+  const hover = where && snap.profileHoverModel ? pad.hover(now) : null;
+  hoverReading.hidden = !(where && snap.profileHoverModel);
+  setText(hoverReading, hover ? `懸空 X ${hover.x.toFixed(1)} · Y ${hover.y.toFixed(1)} · 高 ${hover.height.toFixed(1)} mm`
+    : pad.lifted(now) ? '懸空位置無法估計' : '');
 }
 
 function render(now) {

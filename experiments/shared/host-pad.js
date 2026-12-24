@@ -61,6 +61,10 @@ class HostPad {
   constructor(initial) {
     this.player = initial.player ?? 'P1';
     this.motion = new PadMotion();
+    // While the magnet is lifted, the host holds x and y at the spot it left. A page sets followHover to have
+    // position() follow the host's estimate of where the magnet is in the air, when the profile gives one.
+    this.followHover = false;
+    this.air = null;
     this.update(initial);
   }
 
@@ -71,7 +75,10 @@ class HostPad {
     if (!tracked || snapshot.port !== this.port || changedProfile) this.motion.reset();
     this.snapshot = snapshot;
     this.updatedAt = performance.now();
-    if (tracked) this.motion.update(snapshot.x, snapshot.y, this.updatedAt);
+    // Keep the last estimate through a reading the host could not solve, so the position does not snap back.
+    this.air = tracked && snapshot.lifted ? snapshot.hover ?? this.air : null;
+    const spot = this.followHover && this.air ? this.air : snapshot;
+    if (tracked) this.motion.update(spot.x, spot.y, this.updatedAt);
   }
 
   get port() { return this.snapshot?.port ?? null; }
@@ -87,6 +94,8 @@ class HostPad {
   receiving(now) { return this.snapshot.fresh && now - this.updatedAt < INPUT_TIMEOUT; }
   tracking(now) { return this.receiving(now) && this.snapshot.tracking; }
   lifted(now) { return this.tracking(now) && Boolean(this.snapshot.lifted); }
+  // {x, y, height} in mm for a lifted magnet, or null when it is on the pad or the host cannot tell.
+  hover(now) { return this.lifted(now) ? this.snapshot.hover ?? null : null; }
 
   get status() {
     const now = performance.now();

@@ -1,19 +1,24 @@
-"""Checks for the dipole interpolation. Run `python test_dipole_model.py`, or use pytest."""
+"""Checks for the dipole interpolation and the lifted-magnet solve. Run `python test_dipole_model.py`, or use pytest."""
 
 import math
 import random
 import tempfile
 from pathlib import Path
 
+import io
+
 import dipole_model
 import magpad_board
-from arcade_calibration import DIPOLE, MESH, CalibrationLibrary, build_csv_from_grid, build_profile
-from calibration_data import Grid
+from arcade_calibration import DIPOLE, MESH, CalibrationLibrary, RawTracker, build_csv_from_grid, build_profile
+from calibration_data import SAMPLES, Grid, read_background, read_calibration
 from field_mesh import FieldMesh
 
 ROOT = Path(__file__).resolve().parent
 RECORDED = ROOT / "calibration" / "grid-8x8-stm32-box.csv"
 DEFAULT = ROOT / "calibration" / "grid-5x5-run1.csv"
+NEW_MAGNET = ROOT / "calibration" / "grid-5x5-new-magnet.csv"
+LOOSE_FIT = ROOT / "calibration" / "grid-5x5-test.csv"  # A dipole misses these marks by about 14%.
+LIFTED = 5  # The tracker's state for a magnet off the pad.
 
 
 def magnet(strength: float = 4.0e8, background=None) -> dipole_model.DipoleModel:
@@ -135,6 +140,96 @@ def test_library_remembers_the_method():
         assert renamed.interpolation == DIPOLE and renamed.dipole is not None
         assert reloaded.set_interpolation(added.id, MESH).dipole is None
         assert len(CalibrationLibrary(path, DEFAULT).profiles[added.id].marks) == 64
+
+
+def test_locates_a_lifted_magnet():
+    truth = magnet()
+    fitted = dipole_model.surface(marks(truth, 5))
+    rng = random.Random(2)
+    for _ in range(40):
+        place = (rng.uniform(-28, 28), rng.uniform(-28, 28), rng.uniform(0, 40))
+        found, miss = fitted.locate(truth.field(*place, limited=False), (0.0, 0.0, 10.0))
+        assert math.dist(found, place) < 0.05 and miss < 0.1, (place, found, miss)
+
+
+def test_recorded_marks_come_back_at_pad_height():
+    """Marks left out of the fit are found on the pad, not above or below it."""
+    text = RECORDED.read_text(encoding="utf-8-sig")
+    recorded = read_calibration(io.StringIO(text))
+    axis = Grid.from_points(recorded).axis
+    sparse = {(x, y): recorded[x, y] for x in axis[::2] for y in axis[::2]}
+    fitted = dipole_model.surface(sparse, read_background(io.StringIO(text)))
+    found = {place: fitted.locate(field, (0.0, 0.0, 10.0))[0] for place, field in recorded.items() if place not in sparse}
+    sideways = sorted(math.dist(spot[:2], place) for place, spot in found.items())
+    heights = [spot[2] for spot in found.values()]
+    assert sideways[len(sideways) // 2] < 1.0 and sideways[-1] < 2.5, sideways[-1]
+    assert abs(sum(heights) / len(heights)) < 0.5 and max(map(abs, heights)) < 4.0, heights
+
+
+def lifted_tracker(profile, background=(100.0, -200.0, 300.0)):
+    """A tracker that has measured its background and followed the magnet resting at one spot."""
+    tracker, sign = RawTracker(), -1 if profile.flipped else 1
+
+    def reading(x, y, lift):
+        return tuple(round(b + sign * v) for b, v in zip(background, profile.surface.field(x, y, lift)))
+
+    tracker.measure(1)
+    for tick in range(SAMPLES):
+        tracker.update(tick, background, profile)
+    for tick in range(SAMPLES, SAMPLES + 5):
+        state, x, y = tracker.update(tick, reading(8, 6, 0), profile)
+    assert state == 3 and math.dist((x, y), (8, 6)) < 1.0 and tracker.hover is None
+    return tracker, reading
+
+
+def test_tracker_reports_where_a_lifted_magnet_is():
+    text = NEW_MAGNET.read_text(encoding="utf-8-sig")
+    for flipped in (False, True):
+        # With dipole interpolation too, the pad's own estimate and the lifted one share a field model.
+        profile = build_profile("p", "new magnet", text, flipped, DIPOLE, hover=True)
+        tracker, reading = lifted_tracker(profile)
+        for tick in range(100, 110):
+            state, x, y = tracker.update(tick, reading(14, -2, 15), profile)
+        assert state == LIFTED and math.dist((x, y), (8, 6)) < 1.0  # x, y stay where it left the pad
+        assert math.dist(tracker.hover, (14, -2, 15)) < 0.3, tracker.hover
+        pinned = reading(14, -2, 15)[:2] + (dipole_model.SENSOR_LIMIT_MG,)
+        tracker.update(110, pinned, profile)
+        assert tracker.hover is None  # a component at the sensor's limit leaves the height open
+        for tick in range(111, 120):
+            state, x, y = tracker.update(tick, reading(18, 4, 0), profile)
+        assert state == 3 and tracker.hover is None and math.dist((x, y), (18, 4)) < 1.0
+
+    off = build_profile("p", "new magnet", text, interpolation=DIPOLE)
+    on = build_profile("p", "new magnet", text, interpolation=DIPOLE, hover=True)
+    tracker, reading = lifted_tracker(on)
+    for tick in range(100, 110):
+        state, _, _ = tracker.update(tick, reading(14, -2, 15), off)
+    assert state == LIFTED and tracker.hover is None
+    assert off.board_crc == on.board_crc  # The option is for the PC; the board holds the same calibration.
+
+
+def test_loose_fit_has_no_hover():
+    text = LOOSE_FIT.read_text(encoding="utf-8-sig")
+    profile = build_profile("p", "test", text, hover=True)
+    model = dipole_model.fit(read_calibration(io.StringIO(text)), read_background(io.StringIO(text)))
+    assert dipole_model.MAX_HOVER_RESIDUAL < model.relative < dipole_model.MAX_RELATIVE_RESIDUAL
+    assert profile.hover and profile.surface is None and profile.summary()["hoverModel"] is None
+
+
+def test_library_remembers_hover():
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "calibrations.json"
+        library = CalibrationLibrary(path, DEFAULT)
+        added = library.add("box", RECORDED.read_text(encoding="utf-8-sig"))
+        assert not added.hover and added.surface is None
+        assert library.set_hover(added.id, True).surface is not None
+        assert library.set_hover("default", True).matches_builtin
+        reloaded = CalibrationLibrary(path, DEFAULT)
+        assert reloaded.profiles[added.id].surface is not None and reloaded.profiles["default"].hover
+        assert reloaded.set_interpolation(added.id, DIPOLE).surface is not None
+        assert reloaded.update(added.id, name="box 2").surface is not None
+        assert reloaded.set_hover(added.id, False).surface is None
+        assert not CalibrationLibrary(path, DEFAULT).profiles[added.id].hover
 
 
 if __name__ == "__main__":

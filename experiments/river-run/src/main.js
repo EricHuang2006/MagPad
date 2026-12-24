@@ -9,6 +9,8 @@ const river = el('river');
 const launchButton = el('launch');
 const briefing = el('message').textContent;
 const lobby = await findHostLobby();
+// Steer by where the lifted magnet is during a jump, so the boat does not snap sideways when it lands.
+if (lobby) for (const player of lobby.players) player.followHover = true;
 let pad = lobby ? null : new MagPad();
 let driver = null;
 const keys = new Set();
